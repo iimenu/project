@@ -495,6 +495,16 @@ namespace iiMenu.Mods
         public static bool noclip;
         private static bool noclipHeld;
         private static bool noclipFlyHeld;
+        private static NoclipSaved noclipSaved;
+
+        [Flags]
+        private enum NoclipSaved : byte
+        {
+            None = 0,
+            Body = 1,
+            Head = 2,
+            Detect = 3
+        }
         private static LayerMask noclipLocomotionLayers;
         private static bool noclipLocomotionLayersSaved;
 
@@ -509,27 +519,45 @@ namespace iiMenu.Mods
 
             noclip = shouldNoclip;
 
+            Collider body = GorillaTagger.Instance.bodyCollider;
+            Collider head = GorillaTagger.Instance.headCollider;
+            Rigidbody rb = GorillaTagger.Instance.rigidbody;
+
             if (shouldNoclip)
             {
-                if (!noclipLocomotionLayersSaved || noclipLocomotionLayers == 0)
+                if (!noclipLocomotionLayersSaved)
                 {
-                    noclipLocomotionLayers = GTPlayer.Instance.locomotionEnabledLayers != 0 ? GTPlayer.Instance.locomotionEnabledLayers : (LayerMask)NoInvisLayerMask();
+                    noclipLocomotionLayers = GTPlayer.Instance.locomotionEnabledLayers;
                     noclipLocomotionLayersSaved = true;
                 }
                 GTPlayer.Instance.locomotionEnabledLayers = 0;
-                if (GorillaTagger.Instance?.rigidbody != null)
+                noclipSaved = NoclipSaved.None;
+                if (body != null && body.enabled) noclipSaved |= NoclipSaved.Body;
+                if (head != null && head.enabled) noclipSaved |= NoclipSaved.Head;
+                if (rb != null && rb.detectCollisions) noclipSaved |= NoclipSaved.Detect;
+
+                if (body != null) body.enabled = false;
+                if (head != null) head.enabled = false;
+                if (rb != null)
                 {
-                    GorillaTagger.Instance.rigidbody.useGravity = false;
-                    GorillaTagger.Instance.rigidbody.linearVelocity = Vector3.zero;
+                    rb.detectCollisions = false;
+                    rb.useGravity = false;
+                    rb.linearVelocity = Vector3.zero;
                 }
             }
             else
             {
-                LayerMask restoreMask = noclipLocomotionLayersSaved && noclipLocomotionLayers != 0 ? noclipLocomotionLayers : (LayerMask)NoInvisLayerMask();
+                GTPlayer.Instance.locomotionEnabledLayers = noclipLocomotionLayersSaved && noclipLocomotionLayers != 0 ? noclipLocomotionLayers : (LayerMask)NoInvisLayerMask();
                 noclipLocomotionLayersSaved = false;
-                GTPlayer.Instance.locomotionEnabledLayers = restoreMask;
-                if (GorillaTagger.Instance?.rigidbody != null)
-                    GorillaTagger.Instance.rigidbody.useGravity = true;
+
+                if (body != null) body.enabled = noclipSaved.HasFlag(NoclipSaved.Body);
+                if (head != null) head.enabled = noclipSaved.HasFlag(NoclipSaved.Head);
+                if (rb != null)
+                {
+                    rb.detectCollisions = noclipSaved.HasFlag(NoclipSaved.Detect);
+                    rb.useGravity = true;
+                }
+
                 GTPlayer.Instance.ForceRigidBodySync();
             }
         }
