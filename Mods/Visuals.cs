@@ -2723,11 +2723,11 @@ namespace iiMenu.Mods
         private static readonly Dictionary<VRRig, GameObject> cosmeticNameTags = new Dictionary<VRRig, GameObject>();
         public static void CosmeticTags()
         {
-            List<KeyValuePair<VRRig, GameObject>> nametagsCopy = cosmeticNameTags.ToList();
-            foreach (var nametag in nametagsCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            List<KeyValuePair<VRRig, GameObject>> nameTagsCopy = cosmeticNameTags.ToList();
+            foreach (KeyValuePair<VRRig, GameObject> nameTag in nameTagsCopy.Where(nameTag => !VRRigCache.ActiveRigs.Contains(nameTag.Key)))
             {
-                Object.Destroy(nametag.Value);
-                cosmeticNameTags.Remove(nametag.Key);
+                Object.Destroy(nameTag.Value);
+                cosmeticNameTags.Remove(nameTag.Key);
             }
 
             foreach (VRRig vrrig in VRRigCache.ActiveRigs)
@@ -2738,21 +2738,22 @@ namespace iiMenu.Mods
                     {
                         if (!cosmeticNameTags.ContainsKey(vrrig))
                         {
-                            GameObject go = new GameObject("iiMenu_Modtag");
-                            go.transform.localScale = new Vector3(0.25f, 0.25f, 0.25f);
-                            TextMeshPro TextMeshPro = go.AddComponent<TextMeshPro>();
-                            TextMeshPro.fontSize = 4.8f;
-                            TextMeshPro.alignment = TextAlignmentOptions.Center;
+                            GameObject nameTagObject = new GameObject("iiMenu_Modtag");
+                            nameTagObject.transform.localScale = new Vector3(0.25f, 0.25f, 0.25f);
+                            TextMeshPro textMesh = nameTagObject.AddComponent<TextMeshPro>();
+                            textMesh.fontSize = 4.8f;
+                            textMesh.alignment = TextAlignmentOptions.Center;
 
-                            cosmeticNameTags.Add(vrrig, go);
+                            cosmeticNameTags.Add(vrrig, nameTagObject);
                         }
 
                         GameObject nameTag = cosmeticNameTags[vrrig];
                         TextMeshPro tmp = nameTag.GetOrAddComponent<TextMeshPro>();
                         if (NameTagOptimize())
                         {
+                            string cosmeticString = vrrig.CosmeticsString();
                             string cosmetics = null;
-                            foreach (var cosmetic in specialCosmetics.Where(cosmetic => vrrig.CosmeticsString().Contains(cosmetic.Key)))
+                            foreach (KeyValuePair<string, string> cosmetic in specialCosmetics.Where(cosmetic => cosmeticString.Contains(cosmetic.Key)))
                             {
                                 if (cosmetics == null)
                                     cosmetics = cosmetic.Value;
@@ -3640,38 +3641,43 @@ namespace iiMenu.Mods
         private static readonly Dictionary<VRRig, GameObject> cosmeticIndicators = new Dictionary<VRRig, GameObject>();
         private static readonly Dictionary<string, Texture2D> cosmeticTextures = new Dictionary<string, Texture2D>();
         private static Material cosmeticMat;
+        private static readonly List<(string codename, string name)> trackedCosmetics = new List<(string codename, string name)>
+        {
+            ("LBANI.", "aa"),
+            ("LBADE.", "fingerpainter"),
+            ("LBAGS.", "illustrator"),
+            ("LMAPY.", "forestguide"),
+            ("LBAAK.", "stick"),
+            ("LBAAD.", "admin")
+        };
+
         public static void CosmeticESP()
         {
-            List<KeyValuePair<VRRig, GameObject>> indicatorCopy = cosmeticIndicators.ToList();
-            foreach (var nametag in indicatorCopy.Where(nametag => !VRRigCache.ActiveRigs.Contains(nametag.Key)))
+            List<KeyValuePair<VRRig, GameObject>> indicators = cosmeticIndicators.ToList();
+            foreach (KeyValuePair<VRRig, GameObject> indicatorEntry in indicators.Where(indicatorEntry => !VRRigCache.ActiveRigs.Contains(indicatorEntry.Key)))
             {
-                Object.Destroy(nametag.Value);
-                cosmeticIndicators.Remove(nametag.Key);
+                Object.Destroy(indicatorEntry.Value);
+                cosmeticIndicators.Remove(indicatorEntry.Key);
             }
-
-            List<(string codename, string name)> cosmetics = new List<(string codename, string name)>
-            {
-                ("LBANI.", "aa"),
-                ("LBADE.", "fingerpainter"),
-                ("LBAGS.", "illustrator"),
-                ("LMAPY.", "forestguide"),
-                ("LBAAK.", "stick"),
-                ("LBAAD.", "admin")
-            };
 
             foreach (VRRig vrrig in VRRigCache.ActiveRigs)
             {
+                if (vrrig == null || vrrig.isLocal)
+                    continue;
+
                 string currentCosmetic = null;
-                foreach (var (codename, name) in cosmetics)
+                string cosmeticString = vrrig.CosmeticsString();
+
+                foreach (var (codename, name) in trackedCosmetics)
                 {
-                    if (vrrig.CosmeticsString().Contains(codename))
+                    if (cosmeticString.Contains(codename))
                     {
                         currentCosmetic = name;
                         break;
                     }
                 }
 
-                if (!vrrig.isLocal && currentCosmetic != null)
+                if (currentCosmetic != null)
                 {
                     if (!cosmeticIndicators.TryGetValue(vrrig, out GameObject indicator))
                     {

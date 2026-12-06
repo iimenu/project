@@ -539,11 +539,7 @@ namespace iiMenu.Mods
                 if (body != null) body.enabled = false;
                 if (head != null) head.enabled = false;
                 if (rb != null)
-                {
                     rb.detectCollisions = false;
-                    rb.useGravity = false;
-                    rb.linearVelocity = Vector3.zero;
-                }
             }
             else
             {
@@ -553,10 +549,7 @@ namespace iiMenu.Mods
                 if (body != null) body.enabled = noclipSaved.HasFlag(NoclipSaved.Body);
                 if (head != null) head.enabled = noclipSaved.HasFlag(NoclipSaved.Head);
                 if (rb != null)
-                {
                     rb.detectCollisions = noclipSaved.HasFlag(NoclipSaved.Detect);
-                    rb.useGravity = true;
-                }
 
                 GTPlayer.Instance.ForceRigidBodySync();
             }
@@ -565,22 +558,16 @@ namespace iiMenu.Mods
         public static void DisableNoclip()
         {
             SetNoclip(false, noclipFlyHeld);
-            if (!noclip && GorillaTagger.Instance?.rigidbody != null)
-                GorillaTagger.Instance.rigidbody.useGravity = true;
         }
 
         public static void DisableConstantNoclip()
         {
             SetNoclip(false, noclipFlyHeld);
-            if (!noclip && GorillaTagger.Instance?.rigidbody != null)
-                GorillaTagger.Instance.rigidbody.useGravity = true;
         }
 
         public static void ConstantNoclip()
         {
             SetNoclip(true, noclipFlyHeld);
-            if (GorillaTagger.Instance?.rigidbody != null && GorillaTagger.Instance.rigidbody.linearVelocity.y < 0f)
-                GorillaTagger.Instance.rigidbody.linearVelocity = new Vector3(GorillaTagger.Instance.rigidbody.linearVelocity.x, 0f, GorillaTagger.Instance.rigidbody.linearVelocity.z);
             if (GTPlayer.Instance == null)
                 return;
             Vector3 moveDir = Vector3.zero;
@@ -606,10 +593,7 @@ namespace iiMenu.Mods
             {
                 GTPlayer.Instance.transform.position += moveDir.normalized * (Time.deltaTime * FlySpeed);
                 if (GorillaTagger.Instance?.rigidbody != null)
-                {
                     GorillaTagger.Instance.rigidbody.transform.position = GTPlayer.Instance.transform.position;
-                    GorillaTagger.Instance.rigidbody.linearVelocity = Vector3.zero;
-                }
                 GTPlayer.Instance.lastPosition = GTPlayer.Instance.transform.position;
                 if (GorillaTagger.Instance?.headCollider != null)
                     GTPlayer.Instance.lastHeadPosition = GorillaTagger.Instance.headCollider.transform.position;
@@ -620,8 +604,6 @@ namespace iiMenu.Mods
         public static void DisableNoclipFly()
         {
             SetNoclip(noclipHeld, false);
-            if (!noclip && GorillaTagger.Instance?.rigidbody != null)
-                GorillaTagger.Instance.rigidbody.useGravity = true;
         }
 
         public static void NoclipFly()
@@ -630,10 +612,7 @@ namespace iiMenu.Mods
             {
                 GTPlayer.Instance.transform.position += GorillaTagger.Instance.headCollider.transform.forward * (Time.deltaTime * FlySpeed);
                 if (GorillaTagger.Instance?.rigidbody != null)
-                {
                     GorillaTagger.Instance.rigidbody.transform.position = GTPlayer.Instance.transform.position;
-                    GorillaTagger.Instance.rigidbody.linearVelocity = Vector3.zero;
-                }
                 GTPlayer.Instance.lastPosition = GTPlayer.Instance.transform.position;
                 if (GorillaTagger.Instance?.headCollider != null)
                     GTPlayer.Instance.lastHeadPosition = GorillaTagger.Instance.headCollider.transform.position;
@@ -3080,8 +3059,6 @@ namespace iiMenu.Mods
             }
             bool held = gripNoclip ? rightGrab : rightTrigger > 0.5f;
             SetNoclip(held, noclipFlyHeld);
-            if (held && GorillaTagger.Instance?.rigidbody != null && GorillaTagger.Instance.rigidbody.linearVelocity.y < 0f)
-                GorillaTagger.Instance.rigidbody.linearVelocity = new Vector3(GorillaTagger.Instance.rigidbody.linearVelocity.x, 0f, GorillaTagger.Instance.rigidbody.linearVelocity.z);
         }
 
         public static readonly List<GameObject> forestColliders = new List<GameObject>();
@@ -7101,3 +7078,4 @@ namespace iiMenu.Mods
         }
     }
 }
+

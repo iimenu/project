@@ -41,94 +41,72 @@ namespace iiMenu.Extensions
             if (rig == null)
                 return string.Empty;
 
-            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            var builder = new System.Text.StringBuilder();
+
             if (rig._playerOwnedCosmetics != null)
             {
-                foreach (string c in rig._playerOwnedCosmetics)
-                {
-                    if (!string.IsNullOrEmpty(c))
-                    {
-                        sb.Append(c);
-                        if (!c.EndsWith("."))
-                            sb.Append('.');
-                    }
-                }
+                foreach (string owned in rig._playerOwnedCosmetics)
+                    AppendToken(builder, owned);
             }
 
-            if (rig.cosmeticSet.items != null)
+            AppendCosmeticItems(builder, rig.cosmeticSet?.items);
+
+            try
             {
-                foreach (var item in rig.cosmeticSet.items)
+                if (rig.cosmetics != null)
                 {
-                    if (!item.isNullItem)
-                    {
-                        if (!string.IsNullOrEmpty(item.itemName))
-                        {
-                            sb.Append(item.itemName);
-                            if (!item.itemName.EndsWith("."))
-                                sb.Append('.');
-                        }
-                        if (!string.IsNullOrEmpty(item.displayName))
-                        {
-                            sb.Append(item.displayName);
-                            if (!item.displayName.EndsWith("."))
-                                sb.Append('.');
-                        }
-                    }
+                    foreach (GameObject cosmetic in rig.cosmetics)
+                        AppendGameObjectName(builder, cosmetic);
                 }
             }
-
-            if (rig.cosmetics != null)
+            catch
             {
-                foreach (GameObject c in rig.cosmetics)
-                {
-                    if (c != null && c.activeInHierarchy && !string.IsNullOrEmpty(c.name))
-                    {
-                        sb.Append(c.name);
-                        if (!c.name.EndsWith("."))
-                            sb.Append('.');
-                    }
-                }
             }
 
             if (rig.activeCosmetics != null)
             {
-                foreach (GameObject c in rig.activeCosmetics)
-                {
-                    if (c != null && c.activeInHierarchy && !string.IsNullOrEmpty(c.name))
-                    {
-                        sb.Append(c.name);
-                        if (!c.name.EndsWith("."))
-                            sb.Append('.');
-                    }
-                }
+                foreach (GameObject cosmetic in rig.activeCosmetics)
+                    AppendGameObjectName(builder, cosmetic);
             }
 
-            if (rig.mergedSet.items != null)
+            AppendCosmeticItems(builder, rig.mergedSet?.items);
+
+            var cosmeticsController = GorillaNetworking.CosmeticsController.instance;
+            if (rig.isLocal && cosmeticsController != null)
+                AppendToken(builder, cosmeticsController.concatStringCosmeticsAllowed);
+
+            return builder.ToString();
+        }
+
+        private static void AppendToken(System.Text.StringBuilder builder, string token)
+        {
+            if (string.IsNullOrEmpty(token))
+                return;
+
+            builder.Append(token);
+            if (!token.EndsWith("."))
+                builder.Append('.');
+        }
+
+        private static void AppendGameObjectName(System.Text.StringBuilder builder, GameObject gameObject)
+        {
+            if (gameObject != null && gameObject.activeInHierarchy)
+                AppendToken(builder, gameObject.name);
+        }
+
+        private static void AppendCosmeticItems(System.Text.StringBuilder builder, GorillaNetworking.CosmeticsController.CosmeticItem[] items)
+        {
+            if (items == null)
+                return;
+
+            foreach (GorillaNetworking.CosmeticsController.CosmeticItem item in items)
             {
-                foreach (var item in rig.mergedSet.items)
-                {
-                    if (!item.isNullItem)
-                    {
-                        if (!string.IsNullOrEmpty(item.itemName))
-                        {
-                            sb.Append(item.itemName);
-                            if (!item.itemName.EndsWith("."))
-                                sb.Append('.');
-                        }
-                        if (!string.IsNullOrEmpty(item.displayName))
-                        {
-                            sb.Append(item.displayName);
-                            if (!item.displayName.EndsWith("."))
-                                sb.Append('.');
-                        }
-                    }
-                }
+                if (item.isNullItem)
+                    continue;
+
+                AppendToken(builder, item.itemName);
+                AppendToken(builder, item.displayName);
             }
-
-            if (rig.isLocal && GorillaNetworking.CosmeticsController.instance != null && !string.IsNullOrEmpty(GorillaNetworking.CosmeticsController.instance.concatStringCosmeticsAllowed))
-                sb.Append(GorillaNetworking.CosmeticsController.instance.concatStringCosmeticsAllowed);
-
-            return sb.ToString();
         }
 
         /// <summary>
@@ -283,3 +261,6 @@ namespace iiMenu.Extensions
             rig.GetSpeed()[1];
     }
 }
+
+
+
