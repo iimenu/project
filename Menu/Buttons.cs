@@ -65,7 +65,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Experimental Mods", method =() => CurrentCategoryName = "Experimental Mods", isTogglable = false, toolTip = "Opens the experimental mods."},
                 new ButtonInfo { buttonText = "External Mods", method = ExternalModsManager.EnterExternalMods, isTogglable = false, toolTip = "One-click installer for external mods. Downloads the mod into BepInEx/plugins, then restart."},
                 new ButtonInfo { buttonText = "Detected Mods", method = Detected.EnterDetectedTab, isTogglable = false, toolTip = "Opens the detected mods."},
-                new ButtonInfo { buttonText = "Grosh Section", method =() => CurrentCategoryName = "Grosh Section", isTogglable = false, toolTip = "Opens the grosh section."},
+
                 new ButtonInfo { buttonText = "Music Player", method =() => CurrentCategoryName = "Music Player", isTogglable = false, toolTip = "Opens the music player page."},
                 new ButtonInfo { buttonText = "Achievements", method = AchievementManager.EnterAchievementTab, isTogglable = false, toolTip = "Opens the achievements page."},
                 new ButtonInfo { buttonText = "Credits", method =() => CurrentCategoryName = "Credits", isTogglable = false, toolTip = "Opens the credits page."}
@@ -2760,9 +2760,6 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 //new ButtonInfo { buttonText = "Grab Forest Guide", enableMethod =() => Admin.GrabHoldable("LMAPY", true), disableMethod =() => Admin.GrabHoldable("LMAPY", false), toolTip = "Holds the Forest Guide stick in your right hand." },
                 //new ButtonInfo { buttonText = "All Admin Cosmetics", enableMethod = Admin.EnableAll, disableMethod = Admin.DisableAll, toolTip = "Enables all admin cosmetics at once." },
                 //new ButtonInfo { buttonText = "Admin Cosmetics Others", enableMethod =() => Admin.showOtherAdminCosmetics = true, disableMethod =() => Admin.showOtherAdminCosmetics = false, enabled = true, toolTip = "Displays admin cosmetics on verified admins in your lobby." }
-            },
-            new ButtonInfo[0] { // Grosh Section
-
             }
         };
 
@@ -2819,7 +2816,6 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             "Community Configs",
             "Downloaded Config Files",
             "Admin Cosmetics",
-            "Grosh Section",
         };
 
         public static int _currentCategoryIndex;
