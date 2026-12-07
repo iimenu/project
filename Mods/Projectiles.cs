@@ -26,6 +26,7 @@ using static iiMenu.Menu.Main;
 using static iiMenu.Utilities.RandomUtilities;
 using static iiMenu.Utilities.RigUtilities;
 using Random = UnityEngine.Random;
+using Input = iiMenu.Input;
 
 namespace iiMenu.Mods
 {
@@ -587,7 +588,7 @@ namespace iiMenu.Mods
         {
             int projIndex = Mathf.Clamp(projMode * 2, 0, ProjectileObjectNames.Length - 1);
 
-            if (rightGrab || Mouse.current.leftButton.isPressed)
+            if (rightGrab || Input.GetMouseButton(0))
             {
                 if (Buttons.GetIndex("Random Projectile").enabled)
                 {
@@ -602,9 +603,9 @@ namespace iiMenu.Mods
                 if (Buttons.GetIndex("Shoot Projectiles").enabled)
                 {
                     charvel = GTPlayer.Instance.RigidbodyVelocity + GetGunDirection(GorillaTagger.Instance.rightHandTransform) * ShootStrength;
-                    if (Mouse.current.leftButton.isPressed)
+                    if (Input.GetMouseButton(0))
                     {
-                        Ray ray = TPC.ScreenPointToRay(Mouse.current.position.ReadValue());
+                        Ray ray = TPC.ScreenPointToRay(Input.mousePosition);
                         Physics.Raycast(ray, out var hit, 512f, NoInvisLayerMask());
                         charvel = hit.point - GorillaTagger.Instance.rightHandTransform.transform.position;
                         charvel.Normalize();
@@ -674,9 +675,9 @@ namespace iiMenu.Mods
                     if (Buttons.GetIndex("Shoot Projectiles").enabled)
                     {
                         charvel = GTPlayer.Instance.RigidbodyVelocity + GetGunDirection(GorillaTagger.Instance.rightHandTransform) * ShootStrength;
-                        if (Mouse.current.leftButton.isPressed)
+                        if (Input.GetMouseButton(0))
                         {
-                            Ray ray = TPC.ScreenPointToRay(Mouse.current.position.ReadValue());
+                            Ray ray = TPC.ScreenPointToRay(Input.mousePosition);
                             Physics.Raycast(ray, out var hit, 512f, NoInvisLayerMask());
                             charvel = hit.point - GorillaTagger.Instance.rightHandTransform.transform.position;
                             charvel.Normalize();
@@ -729,7 +730,7 @@ namespace iiMenu.Mods
         {
             int projIndex = Mathf.Clamp(projMode * 2, 0, ProjectileObjectNames.Length - 1);
 
-            if (rightGrab || Mouse.current.leftButton.isPressed)
+            if (rightGrab || Input.GetMouseButton(0))
             {
                 if (Buttons.GetIndex("Random Projectile").enabled)
                 {
@@ -744,9 +745,9 @@ namespace iiMenu.Mods
                 if (Buttons.GetIndex("Shoot Projectiles").enabled)
                 {
                     charvel = GTPlayer.Instance.RigidbodyVelocity + GetGunDirection(GorillaTagger.Instance.rightHandTransform) * ShootStrength;
-                    if (Mouse.current.leftButton.isPressed)
+                    if (Input.GetMouseButton(0))
                     {
-                        Ray ray = TPC.ScreenPointToRay(Mouse.current.position.ReadValue());
+                        Ray ray = TPC.ScreenPointToRay(Input.mousePosition);
                         Physics.Raycast(ray, out var hit, 512f, NoInvisLayerMask());
                         charvel = hit.point - GorillaTagger.Instance.rightHandTransform.transform.position;
                         charvel.Normalize();
@@ -876,16 +877,16 @@ namespace iiMenu.Mods
 
         public static void ImpactSpam()
         {
-            if ((rightGrab || Mouse.current.leftButton.isPressed) && Time.time > projDebounce)
+            if ((rightGrab || Input.GetMouseButton(0)) && Time.time > projDebounce)
             {
                 Vector3 startpos = GorillaTagger.Instance.rightHandTransform.position;
 
                 if (Buttons.GetIndex("Shoot Projectiles").enabled)
                 {
                     Physics.Raycast(GorillaTagger.Instance.rightHandTransform.position, GetGunDirection(GorillaTagger.Instance.rightHandTransform), out var Ray, 512f, NoInvisLayerMask());
-                    if (Mouse.current.leftButton.isPressed)
+                    if (Input.GetMouseButton(0))
                     {
-                        Ray ray = TPC.ScreenPointToRay(Mouse.current.position.ReadValue());
+                        Ray ray = TPC.ScreenPointToRay(Input.mousePosition);
                         Physics.Raycast(ray, out Ray, 512f, NoInvisLayerMask());
                     }
                     startpos = Ray.point;
@@ -969,7 +970,7 @@ namespace iiMenu.Mods
         
         public static void Urine()
         {
-            if (rightGrab || Mouse.current.leftButton.isPressed)
+            if (rightGrab || Input.GetMouseButton(0))
             {
                 Vector3 startpos = GorillaTagger.Instance.bodyCollider.transform.position + new Vector3(0f, -0.15f, 0f);
                 Vector3 charvel = GorillaTagger.Instance.bodyCollider.transform.forward * 8.33f;
@@ -980,7 +981,7 @@ namespace iiMenu.Mods
         
         public static void Feces()
         {
-            if (rightGrab || Mouse.current.leftButton.isPressed)
+            if (rightGrab || Input.GetMouseButton(0))
             {
                 Vector3 startpos = GorillaTagger.Instance.bodyCollider.transform.position + new Vector3(0f, -0.3f, 0f);
                 Vector3 charvel = Vector3.zero;
@@ -991,7 +992,7 @@ namespace iiMenu.Mods
 
         public static void Period()
         {
-            if (rightGrab || Mouse.current.leftButton.isPressed)
+            if (rightGrab || Input.GetMouseButton(0))
             {
                 Vector3 startpos = GorillaTagger.Instance.bodyCollider.transform.position + new Vector3(0f, -0.3f, 0f);
                 Vector3 charvel = Vector3.zero;
@@ -1002,7 +1003,7 @@ namespace iiMenu.Mods
 
         public static void Semen()
         {
-            if (rightGrab || Mouse.current.leftButton.isPressed)
+            if (rightGrab || Input.GetMouseButton(0))
             {
                 Vector3 startpos = GorillaTagger.Instance.bodyCollider.transform.position + new Vector3(0f, -0.15f, 0f);
                 Vector3 charvel = GorillaTagger.Instance.bodyCollider.transform.forward * 8.33f;
@@ -1013,7 +1014,7 @@ namespace iiMenu.Mods
 
         public static void Vomit()
         {
-            if (rightGrab || Mouse.current.leftButton.isPressed)
+            if (rightGrab || Input.GetMouseButton(0))
             {
                 Vector3 startpos = GorillaTagger.Instance.headCollider.transform.position + GorillaTagger.Instance.headCollider.transform.forward * 0.1f + GorillaTagger.Instance.headCollider.transform.up * -0.15f;
                 Vector3 charvel = GorillaTagger.Instance.headCollider.transform.forward * 8.33f;
@@ -1024,7 +1025,7 @@ namespace iiMenu.Mods
 
         public static void Spit()
         {
-            if (rightGrab || Mouse.current.leftButton.isPressed)
+            if (rightGrab || Input.GetMouseButton(0))
             {
                 Vector3 startpos = GorillaTagger.Instance.headCollider.transform.position + GorillaTagger.Instance.headCollider.transform.forward * 0.1f + GorillaTagger.Instance.headCollider.transform.up * -0.15f;
                 Vector3 charvel = GorillaTagger.Instance.headCollider.transform.forward * 8.33f;
@@ -1035,7 +1036,7 @@ namespace iiMenu.Mods
 
         public static void LazerEyes()
         {
-            if (rightGrab || Mouse.current.leftButton.isPressed)
+            if (rightGrab || Input.GetMouseButton(0))
             {
                 Vector3 startpos = GorillaTagger.Instance.headCollider.transform.position;
                 Vector3 charvel = GorillaTagger.Instance.headCollider.transform.forward * 30f;

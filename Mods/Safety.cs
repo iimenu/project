@@ -373,7 +373,7 @@ namespace iiMenu.Mods
                 antiReportBoardScanDelay = Time.time + 0.5f;
                 try
                 {
-                    foreach (GorillaPlayerScoreboardLine line in UnityEngine.Object.FindObjectsOfType<GorillaPlayerScoreboardLine>())
+                    foreach (GorillaPlayerScoreboardLine line in UnityEngine.Object.FindObjectsByType<GorillaPlayerScoreboardLine>(FindObjectsSortMode.None))
                     {
                         if (line == null || line.linePlayer == null || line.reportButton == null) continue;
                         if (line.linePlayer != NetworkSystem.Instance.LocalPlayer) continue;
@@ -523,7 +523,7 @@ namespace iiMenu.Mods
 
         public static void AntiModerator()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isOfflineVRRig && vrrig.CosmeticsString().Contains("LBAAK") || vrrig.CosmeticsString().Contains("LBAAD") || vrrig.CosmeticsString().Contains("LMAPY")))
+            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isOfflineVRRig && (vrrig.OwnedCosmeticsString().Contains("LBAAK.") || vrrig.OwnedCosmeticsString().Contains("LBAAD.") || vrrig.OwnedCosmeticsString().Contains("LMAPY."))))
             {
                 try
                 {
@@ -565,7 +565,7 @@ namespace iiMenu.Mods
 
         public static void AntiContentCreator()
         {
-            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isOfflineVRRig && Visuals.specialCosmetics.Keys.Any(x => vrrig.CosmeticsString().Contains(x))))
+            foreach (var vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isOfflineVRRig && Visuals.specialCosmetics.Keys.Any(x => vrrig.OwnedCosmeticsString().Contains(x))))
             {
                 try
                 {
@@ -613,7 +613,7 @@ namespace iiMenu.Mods
 
             foreach (VRRig rig in VRRigCache.ActiveRigs.Where(rig => !rig.IsLocal()))
             {
-                foreach (var cosmetic in Visuals.specialCosmetics.Where(cosmetic => rig.CosmeticsString().Contains(cosmetic.Key)))
+                foreach (var cosmetic in Visuals.specialCosmetics.Where(cosmetic => rig.OwnedCosmeticsString().Contains(cosmetic.Key)))
                 {
                     specialRig = rig;
                     specialCosmetic = cosmetic.Value;

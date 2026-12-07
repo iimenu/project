@@ -117,6 +117,18 @@ namespace iiMenu.Extensions
         public static string OwnedCosmeticsString(this VRRig rig) =>
             rig == null ? string.Empty : CosmeticsUtilities.SerializeOwnedCosmetics(rig._playerOwnedCosmetics);
 
+        public static bool IsCosmeticOwned(this VRRig rig, string cosmeticId)
+        {
+            if (rig == null || rig._playerOwnedCosmetics == null || string.IsNullOrEmpty(cosmeticId))
+                return false;
+
+            string normalized = CosmeticsUtilities.NormalizeCosmeticId(cosmeticId);
+            if (normalized.Length == 0)
+                return false;
+
+            return rig._playerOwnedCosmetics.Contains(normalized) || rig._playerOwnedCosmetics.Contains(normalized + CosmeticsUtilities.CosmeticsDelimiter);
+        }
+
         public static bool IsKIDRestricted(this VRRig rig) =>
             !rig.IsMicEnabled && rig.GetName().ToLower().StartsWith("gorilla");
 

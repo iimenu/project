@@ -21,7 +21,10 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Net.Http;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.SceneManagement;
@@ -229,27 +232,19 @@ namespace iiMenu.Mods
         {
             try
             {
-                foreach (AudioSource source in UnityEngine.Object.FindObjectsOfType<AudioSource>())
+                foreach (AudioSource source in Menu.Main.GetAllType<AudioSource>(2f))
                 {
                     if (source == null || source == ostSource || !source.gameObject.activeInHierarchy) continue;
-                    if (source.GetComponent<VRRig>() != null || source.GetComponentInParent<VRRig>() != null) continue;
+                    if (source.GetComponentInParent<VRRig>() != null) continue;
 
                     if (source.outputAudioMixerGroup != null && source.outputAudioMixerGroup.name.ToLower().Contains("music"))
                         return source.transform;
                 }
 
-                GorillaSpeakerLoudness gsl = UnityEngine.Object.FindObjectsOfType<GorillaSpeakerLoudness>()
+                GorillaSpeakerLoudness gsl = Menu.Main.GetAllType<GorillaSpeakerLoudness>(2f)
                     .FirstOrDefault(s => s != null && s.GetComponent<VRRig>() == null && s.gameObject.activeInHierarchy && s.speaker != null);
                 if (gsl != null)
                     return gsl.transform;
-
-                foreach (GameObject go in UnityEngine.Object.FindObjectsOfType<GameObject>())
-                {
-                    if (go == null || !go.activeInHierarchy || go.GetComponent<VRRig>() != null) continue;
-                    string n = go.name.ToLower();
-                    if (n.Contains("speaker") || n.Contains("radio") || n.Contains("jukebox"))
-                        return go.transform;
-                }
             }
             catch { }
             return null;
@@ -338,7 +333,7 @@ namespace iiMenu.Mods
 
         private static void MuteVanillaMusic()
         {
-            foreach (AudioSource source in UnityEngine.Object.FindObjectsOfType<AudioSource>())
+            foreach (AudioSource source in UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsSortMode.None))
             {
                 if (source == null || source == ostSource || source.outputAudioMixerGroup == null) continue;
                 if (!source.outputAudioMixerGroup.name.ToLower().Contains("music")) continue;
@@ -351,6 +346,8 @@ namespace iiMenu.Mods
             }
         }
 
+        internal static string soundboardSettingsReturnCategory = "Settings";
+
         public static void LoadSoundboard(bool openCategory = true)
         {
             if (!Directory.Exists($"{PluginInfo.BaseDirectory}/Sounds" + Subdirectory))
@@ -362,54 +359,67 @@ namespace iiMenu.Mods
 
             if (!atRoot)
                 soundButtons.Add(new ButtonInfo { buttonText = "Exit Parent Directory", overlapText = "Exit " + Subdirectory.Split("/")[^1], method = ExitParentDirectory, isTogglable = false, toolTip = "Returns you back to the last folder." });
+            else
+                soundButtons.Add(new ButtonInfo { buttonText = "Exit Soundboard", method = () => Buttons.CurrentCategoryName = "Fun Mods", isTogglable = false, toolTip = "Returns you back to the fun mods." });
 
-            soundButtons.Add(new ButtonInfo { buttonText = "Exit Soundboard", method = () => Buttons.CurrentCategoryName = "Sound Mods", isTogglable = false, toolTip = "Returns you back to the sound mods." });
+            soundButtons.Add(new ButtonInfo { buttonText = "Stop All Sounds", method = StopAllSounds, isTogglable = false, toolTip = "Stops all currently playing sounds." });
 
             if (atRoot)
             {
+                soundButtons.Add(new ButtonInfo { buttonText = "Search MyInstants", method = () => SearchMyInstantsPrompt(true), isTogglable = false, toolTip = "Search MyInstants by name and download/play sounds." });
                 soundButtons.Add(new ButtonInfo { buttonText = "MyInstants", method = LoadSoundLibrary, isTogglable = false, toolTip = "Browse the MyInstants library. One click downloads and plays." });
-                soundButtons.Add(new ButtonInfo { buttonText = "Downloaded Files", method =() => OpenFolder("MyInstants"), isTogglable = false, toolTip = "Plays back the sounds you downloaded from MyInstants." });
+                bool hasYtDlp = File.Exists(YtDlpExePath) && File.Exists(FfmpegExePath);
+                soundButtons.Add(new ButtonInfo { buttonText = "Download yt-dlp", method = ConfirmDownloadYtDlp, isTogglable = false, toolTip = hasYtDlp ? "Re-download or repair yt-dlp and ffmpeg tools." : "Downloads yt-dlp + ffmpeg so you can convert YouTube/media URLs to MP3." });
+                soundButtons.Add(new ButtonInfo { buttonText = "YouTube to MP3", method = PromptYtDlpUrl, isTogglable = false, toolTip = "Downloads a YouTube or media link as MP3 directly into your soundboard." });
+                soundButtons.Add(new ButtonInfo { buttonText = "Soundboard Settings", method = () => { soundboardSettingsReturnCategory = "Soundboard"; Buttons.CurrentCategoryName = "Soundboard Settings"; }, isTogglable = false, toolTip = "Opens settings for the soundboard." });
             }
-            else
-            {
-                soundButtons.Add(new ButtonInfo { buttonText = "Stop All Sounds", method = StopAllSounds, isTogglable = false, toolTip = "Stops all currently playing sounds." });
-                soundButtons.Add(new ButtonInfo { buttonText = "Open Sound Folder", method = OpenSoundFolder, isTogglable = false, toolTip = "Opens your Sounds folder — drop custom mp3/wav/ogg here." });
+
+            soundButtons.Add(new ButtonInfo { buttonText = "Open Sound Folder", method = OpenSoundFolder, isTogglable = false, toolTip = "Opens your Sounds folder — drop custom mp3/wav/ogg here." });
 
             string[] folders = Directory.GetDirectories($"{PluginInfo.BaseDirectory}/Sounds" + Subdirectory);
             soundButtons.AddRange(from folder in folders
-            let substringLength = ($"{PluginInfo.BaseDirectory}/Sounds" + Subdirectory + "/").Length
-            let FolderName = folder.Replace("\\", "/")[substringLength..]
-            select new ButtonInfo
-            {
-                buttonText = "SoundboardFolder" + FolderName.Hash(),
-                overlapText = $"<sprite name=\"Folder\">  {FolderName}  ",
-                method = () => OpenFolder(FolderName),
-                isTogglable = false,
-                toolTip = "Opens the " + FolderName + " folder."
-            });
+                let substringLength = ($"{PluginInfo.BaseDirectory}/Sounds" + Subdirectory + "/").Length
+                let folderName = folder.Replace("\\", "/")[substringLength..]
+                where !(atRoot && folderName == "MyInstants")
+                select new ButtonInfo
+                {
+                    buttonText = "SoundboardFolder" + folderName.Hash(),
+                    overlapText = $"<sprite name=\"Folder\">  {folderName}  ",
+                    method = () => OpenFolder(folderName),
+                    isTogglable = false,
+                    toolTip = "Opens the " + folderName + " folder."
+                });
 
-            string[] files = Directory.GetFiles($"{PluginInfo.BaseDirectory}/Sounds" + Subdirectory);
             if (!RecorderPatch.enabled || Buttons.GetIndex("Legacy Microphone").enabled)
-                NotificationManager.SendNotification($"<color=grey>[</color><color=red>WARNING</color><color=grey>]</color> You are using the legacy microphone system. Modern soundboard features will not be implemented.");
-            foreach (string file in files)
+                NotificationManager.SendNotification("<color=grey>[</color><color=red>WARNING</color><color=grey>]</color> You are using the legacy microphone system. Modern soundboard features will not be implemented.");
+
+            AddSoundFolderFiles($"{PluginInfo.BaseDirectory}/Sounds" + Subdirectory, $"Sounds{Subdirectory}", soundButtons, enabledSounds);
+
+            if (atRoot)
             {
-                // These used to be hardcoded character offsets into the full path, sized
-                // for the old "iisStupidMenu" base directory. BaseDirectory is "iiReborn"
-                // now, five characters shorter, so the offsets cut into the filename: the
-                // name lost its first five characters, and the path handed to the loader
-                // came out as "s/song.mp3" instead of "Sounds/song.mp3". The file was
-                // then never found, the clip was always null, and PlaySoundboardSound
-                // returned silently, so the button reported itself enabled while nothing
-                // played. The format was irrelevant; mp3 and wav both failed. Derive both
-                // from the path itself instead of slicing at a fixed offset.
+                string myInstantsPath = $"{PluginInfo.BaseDirectory}/Sounds/MyInstants";
+                if (Directory.Exists(myInstantsPath))
+                    AddSoundFolderFiles(myInstantsPath, "Sounds/MyInstants", soundButtons, enabledSounds);
+            }
+
+            Buttons.buttons[Buttons.GetCategory("Soundboard")] = soundButtons.ToArray();
+
+            if (openCategory)
+                Buttons.CurrentCategoryName = "Soundboard";
+        }
+
+        private static void AddSoundFolderFiles(string directoryPath, string relativeDirectory, List<ButtonInfo> soundButtons, List<string> enabledSounds)
+        {
+            foreach (string file in Directory.GetFiles(directoryPath))
+            {
                 string soundName = RemoveFileExtension(Path.GetFileName(file)).Replace("_", " ");
-                string relativePath = $"Sounds{Subdirectory}/{Path.GetFileName(file)}";
+                string relativePath = $"{relativeDirectory}/{Path.GetFileName(file)}";
 
                 if (RecorderPatch.enabled)
                 {
                     var buttonInfo = new ButtonInfo
                     {
-                        buttonText = "SoundboardSound" + soundName.Hash(),
+                        buttonText = "SoundboardSound" + relativePath.Hash(),
                         overlapText = soundName,
                         toolTip = "Instantly plays \"" + soundName + "\" locally + through mic (dual volume in Soundboard Settings)."
                     };
@@ -425,34 +435,20 @@ namespace iiMenu.Mods
                     }
 
                     soundButtons.Add(buttonInfo);
-                } else
-                {
-                    if (BindMode > 0)
-                    {
-                        bool enabled = enabledSounds.Contains(soundName);
-                        soundButtons.Add(new ButtonInfo { buttonText = "SoundboardSound" + soundName.Hash(), overlapText = soundName, method = () => PrepareBindAudio(relativePath), disableMethod = StopAllSounds, enabled = enabled, toolTip = "Plays \"" + soundName + "\" through your microphone." });
-
-                    }
-                    else
-                    {
-                        if (LoopAudio)
-                        {
-                            bool enabled = enabledSounds.Contains(soundName);
-                            soundButtons.Add(new ButtonInfo { buttonText = "SoundboardSound" + soundName.Hash(), overlapText = soundName, enableMethod = () => PlayAudio(relativePath), disableMethod = StopAllSounds, enabled = enabled, toolTip = "Plays \"" + soundName + "\" through your microphone." });
-                        }
-                        else
-                            soundButtons.Add(new ButtonInfo { buttonText = "SoundboardSound" + soundName.Hash(), overlapText = soundName, method = () => PlayAudio(relativePath), isTogglable = false, toolTip = "Plays \"" + soundName + "\" through your microphone." });
-                    }
                 }
-
-
+                else if (BindMode > 0)
+                {
+                    bool enabled = enabledSounds.Contains(soundName);
+                    soundButtons.Add(new ButtonInfo { buttonText = "SoundboardSound" + relativePath.Hash(), overlapText = soundName, method = () => PrepareBindAudio(relativePath), disableMethod = StopAllSounds, enabled = enabled, toolTip = "Plays \"" + soundName + "\" through your microphone." });
+                }
+                else if (LoopAudio)
+                {
+                    bool enabled = enabledSounds.Contains(soundName);
+                    soundButtons.Add(new ButtonInfo { buttonText = "SoundboardSound" + relativePath.Hash(), overlapText = soundName, enableMethod = () => PlayAudio(relativePath), disableMethod = StopAllSounds, enabled = enabled, toolTip = "Plays \"" + soundName + "\" through your microphone." });
+                }
+                else
+                    soundButtons.Add(new ButtonInfo { buttonText = "SoundboardSound" + relativePath.Hash(), overlapText = soundName, method = () => PlayAudio(relativePath), isTogglable = false, toolTip = "Plays \"" + soundName + "\" through your microphone." });
             }
-            }
-
-            Buttons.buttons[Buttons.GetCategory("Soundboard")] = soundButtons.ToArray();
-
-            if (openCategory)
-                Buttons.CurrentCategoryName = "Soundboard";
         }
 
         public static void ExitParentDirectory()
@@ -493,7 +489,7 @@ namespace iiMenu.Mods
             new List<ButtonInfo>
             {
                 new ButtonInfo { buttonText = "Exit MyInstants", method = () => LoadSoundboard(), isTogglable = false, toolTip = "Returns you back to the soundboard." },
-                new ButtonInfo { buttonText = "Search MyInstants", method = SearchMyInstantsPrompt, isTogglable = false, toolTip = "Search MyInstants by name." },
+                new ButtonInfo { buttonText = "Search MyInstants", method = () => SearchMyInstantsPrompt(false), isTogglable = false, toolTip = "Search MyInstants by name." },
                 new ButtonInfo { buttonText = "Recently Uploaded", method = LoadMyInstantsRecent, isTogglable = false, toolTip = "Show the newest MyInstants uploads." },
                 new ButtonInfo { buttonText = "Server Library", method = LoadServerSoundLibrary, isTogglable = false, toolTip = "The original menu sound library, hosted on the menu's own server." }
             };
@@ -508,7 +504,7 @@ namespace iiMenu.Mods
             Buttons.CurrentCategoryName = MyInstantsCategory;
         }
 
-        public static void SearchMyInstantsPrompt()
+        public static void SearchMyInstantsPrompt(bool returnToSoundboard = false)
         {
             PromptText("What would you like to search MyInstants for?", () =>
             {
@@ -517,7 +513,10 @@ namespace iiMenu.Mods
                 if (!SoundboardManager.IsValidQuery(q))
                 {
                     NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> Type at least 2 characters to search MyInstants.");
-                    LoadMyInstantsRecent();
+                    if (returnToSoundboard)
+                        LoadSoundboard();
+                    else
+                        LoadMyInstantsRecent();
                     return;
                 }
 
@@ -526,7 +525,7 @@ namespace iiMenu.Mods
 
                 string url = SoundboardManager.MyInstantsSearchUrl + UnityWebRequest.EscapeURL(q);
                 try { CoroutineManager.instance.StartCoroutine(FetchMyInstantsCo(url, $"Results for {q}")); } catch { }
-            }, () => LoadMyInstantsRecent(), "Search", "Cancel");
+            }, () => { if (returnToSoundboard) LoadSoundboard(); else LoadMyInstantsRecent(); }, "Search", "Cancel");
         }
 
         public static void RetryMyInstants()
@@ -1006,6 +1005,216 @@ namespace iiMenu.Mods
         {
             if (rightGrab)
                 BetaPlayTag(id, 999999f);
+        }
+
+        private static string ToolsDirectory => $"{PluginInfo.BaseDirectory}/Tools";
+        private static string YtDlpExePath => Path.Combine(ToolsDirectory, "yt-dlp.exe");
+        private static string FfmpegExePath => Path.Combine(ToolsDirectory, "ffmpeg.exe");
+        private static string FfprobeExePath => Path.Combine(ToolsDirectory, "ffprobe.exe");
+        private static bool ytDlpBusy;
+        private const string YtDlpDownloadUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+        private const string FfmpegZipUrl = "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
+        private static string cachedYtDlpSizeLabel = "~17 MB";
+
+        public static void ConfirmDownloadYtDlp()
+        {
+            if (ytDlpBusy)
+            {
+                NotificationManager.SendNotification("<color=grey>[</color><color=yellow>YT-DLP</color><color=grey>]</color> Download already in progress.");
+                return;
+            }
+
+            string extraNote = File.Exists(FfmpegExePath) ? "" : " + ffmpeg (~110 MB zip for MP3)";
+            Prompt($"Download yt-dlp.exe ({cachedYtDlpSizeLabel}{extraNote}) to iiReborn/Tools?", StartYtDlpToolsDownload, null, "Yes", "No");
+        }
+
+        private static void StartYtDlpToolsDownload()
+        {
+            if (ytDlpBusy)
+                return;
+
+            ytDlpBusy = true;
+            NotificationManager.SendNotification("<color=grey>[</color><color=green>YT-DLP</color><color=grey>]</color> Downloading yt-dlp & ffmpeg in background...", 5000);
+
+            string toolsDir = Path.GetFullPath(ToolsDirectory);
+            string ytExe = Path.GetFullPath(YtDlpExePath);
+            string ffExe = Path.GetFullPath(FfmpegExePath);
+            string fpExe = Path.GetFullPath(FfprobeExePath);
+
+            Task<string> task = Task.Run(async () =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(toolsDir);
+                    using HttpClient http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("iiReborn/1.0");
+
+                    if (!File.Exists(ytExe))
+                    {
+                        byte[] ytBytes = await http.GetByteArrayAsync(YtDlpDownloadUrl);
+                        File.WriteAllBytes(ytExe, ytBytes);
+                    }
+
+                    if (!File.Exists(ffExe) || !File.Exists(fpExe))
+                    {
+                        string tempZip = Path.Combine(toolsDir, "ffmpeg_temp.zip");
+                        using (Stream netStream = await http.GetStreamAsync(FfmpegZipUrl))
+                        using (FileStream fs = new FileStream(tempZip, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true))
+                        {
+                            await netStream.CopyToAsync(fs);
+                        }
+
+                        using (ZipArchive archive = ZipFile.OpenRead(tempZip))
+                        {
+                            ZipArchiveEntry ffEntry = archive.Entries.FirstOrDefault(e => e.Name.Equals("ffmpeg.exe", StringComparison.OrdinalIgnoreCase));
+                            if (ffEntry != null)
+                            {
+                                using Stream entryStream = ffEntry.Open();
+                                using FileStream outFile = new FileStream(ffExe, FileMode.Create, FileAccess.Write, FileShare.None);
+                                entryStream.CopyTo(outFile);
+                            }
+
+                            ZipArchiveEntry fpEntry = archive.Entries.FirstOrDefault(e => e.Name.Equals("ffprobe.exe", StringComparison.OrdinalIgnoreCase));
+                            if (fpEntry != null)
+                            {
+                                using Stream entryStream = fpEntry.Open();
+                                using FileStream outFile = new FileStream(fpExe, FileMode.Create, FileAccess.Write, FileShare.None);
+                                entryStream.CopyTo(outFile);
+                            }
+                        }
+
+                        if (File.Exists(tempZip))
+                            File.Delete(tempZip);
+
+                        if (!File.Exists(ffExe))
+                            return "ffmpeg.exe missing from archive.";
+                    }
+
+                    return null;
+                }
+                catch (Exception ex)
+                {
+                    return ex.Message;
+                }
+            });
+
+            if (CoroutineManager.instance != null)
+                CoroutineManager.instance.StartCoroutine(WatchYtDlpDownloadCo(task, true));
+        }
+
+        public static void PromptYtDlpUrl()
+        {
+            if (ytDlpBusy)
+            {
+                NotificationManager.SendNotification("<color=grey>[</color><color=yellow>YT-DLP</color><color=grey>]</color> A download is already running.");
+                return;
+            }
+
+            if (!File.Exists(YtDlpExePath) || !File.Exists(FfmpegExePath))
+            {
+                ConfirmDownloadYtDlp();
+                return;
+            }
+
+            PromptText("Paste YouTube or media URL to save as MP3:", () => DownloadMediaWithYtDlp(keyboardInput), null, "Download", "Cancel");
+        }
+
+        public static void DownloadMediaWithYtDlp(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+                return;
+
+            url = url.Trim();
+            if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                NotificationManager.SendNotification("<color=grey>[</color><color=red>YT-DLP</color><color=grey>]</color> Invalid URL.");
+                return;
+            }
+
+            if (ytDlpBusy)
+            {
+                NotificationManager.SendNotification("<color=grey>[</color><color=yellow>YT-DLP</color><color=grey>]</color> Download already running.");
+                return;
+            }
+
+            if (!File.Exists(YtDlpExePath) || !File.Exists(FfmpegExePath))
+            {
+                ConfirmDownloadYtDlp();
+                return;
+            }
+
+            ytDlpBusy = true;
+            NotificationManager.SendNotification("<color=grey>[</color><color=green>YT-DLP</color><color=grey>]</color> Downloading MP3 to Soundboard...", 4000);
+
+            string soundsDir = Path.GetFullPath($"{PluginInfo.BaseDirectory}/Sounds");
+            string toolsDir = Path.GetFullPath(ToolsDirectory);
+            string ytExe = Path.GetFullPath(YtDlpExePath);
+
+            Task<string> task = Task.Run(() =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(soundsDir);
+                    string outTemplate = Path.Combine(soundsDir, "%(title).60s.%(ext)s");
+                    string arguments = $"-x --audio-format mp3 --audio-quality 0 --no-playlist --ffmpeg-location \"{toolsDir}\" -o \"{outTemplate}\" \"{url}\"";
+
+                    ProcessStartInfo psi = new ProcessStartInfo
+                    {
+                        FileName = ytExe,
+                        Arguments = arguments,
+                        CreateNoWindow = true,
+                        UseShellExecute = false,
+                        RedirectStandardError = true,
+                        RedirectStandardOutput = true,
+                        WorkingDirectory = toolsDir
+                    };
+
+                    using Process proc = Process.Start(psi);
+                    if (proc == null)
+                        return "Failed to start yt-dlp.";
+
+                    string stderr = proc.StandardError.ReadToEnd();
+                    proc.WaitForExit(180000);
+                    if (!proc.HasExited)
+                    {
+                        try { proc.Kill(); } catch { }
+                        return "Download timed out.";
+                    }
+
+                    if (proc.ExitCode != 0)
+                        return string.IsNullOrWhiteSpace(stderr) ? $"Exit code {proc.ExitCode}" : stderr.Split('\n').LastOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? $"Exit code {proc.ExitCode}";
+
+                    return null;
+                }
+                catch (Exception ex)
+                {
+                    return ex.Message;
+                }
+            });
+
+            if (CoroutineManager.instance != null)
+                CoroutineManager.instance.StartCoroutine(WatchYtDlpDownloadCo(task, false));
+        }
+
+        private static IEnumerator WatchYtDlpDownloadCo(Task<string> task, bool isToolSetup)
+        {
+            WaitForSeconds wait = new WaitForSeconds(0.25f);
+            while (!task.IsCompleted)
+                yield return wait;
+
+            ytDlpBusy = false;
+            string err = task.Result;
+            if (string.IsNullOrEmpty(err))
+            {
+                NotificationManager.SendNotification(isToolSetup
+                    ? "<color=grey>[</color><color=green>YT-DLP</color><color=grey>]</color> Tools downloaded! Use YouTube to MP3."
+                    : "<color=grey>[</color><color=green>YT-DLP</color><color=grey>]</color> Saved MP3 to Soundboard!", 4000);
+                LoadSoundboard(false);
+            }
+            else
+            {
+                NotificationManager.SendNotification($"<color=grey>[</color><color=red>YT-DLP</color><color=grey>]</color> Failed: {err}", 5000);
+            }
         }
     }
 }

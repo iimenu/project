@@ -185,6 +185,11 @@ namespace iiMenu.Menu
                     CoroutineManager.instance.StartCoroutine(DelayLoadPreferences());
                 }
             }
+            else
+            {
+                themeType = 69;
+                Settings.ChangeMenuTheme(true);
+            }
 
             try
             {
@@ -309,24 +314,15 @@ namespace iiMenu.Menu
                 bool leftArrowPressed = Input.GetKey(KeyCode.LeftArrow);
                 bool rightArrowPressed = Input.GetKey(KeyCode.RightArrow);
                 bool arrowKeysPressed = upArrowPressed || downArrowPressed || leftArrowPressed || rightArrowPressed;
-                bool leftOverride = Input.GetKey(Settings.pcBindings[Settings.ControllerBinding.LeftOverride]);
-                
+
                 if (arrowKeysPressed)
-                {
-                    Vector2 direction = new Vector2((rightArrowPressed ? 1f : 0f) + (leftArrowPressed ? -1f : 0f), (upArrowPressed ? 1f : 0f) + (downArrowPressed ? -1f : 0f));
-                    if (leftOverride)
-                        rightJoystick = direction;
-                    else
-                        leftJoystick = direction;
-                }
+                    leftJoystick = new Vector2((rightArrowPressed ? 1f : 0f) + (leftArrowPressed ? -1f : 0f), (upArrowPressed ? 1f : 0f) + (downArrowPressed ? -1f : 0f));
 
                 if (Input.GetKey(Settings.pcBindings[Settings.ControllerBinding.JoystickClick]))
-                {
-                    if (leftOverride)
-                        rightJoystickClick = true;
-                    else
-                        leftJoystickClick = true;
-                }
+                    leftJoystickClick = true;
+
+                if (Input.GetKey(Settings.pcBindings[Settings.ControllerBinding.RightJoystickClick]))
+                    rightJoystickClick = true;
 
                 if (adaptiveButtons)
                 {
@@ -514,17 +510,19 @@ namespace iiMenu.Menu
 
                 ProcessFirstPersonMouseClick();
 
-                if (menu != null)
+                if (MenuWantsCursor)
                 {
-                    if (MenuWantsCursor)
-                    {
+                    if (Cursor.lockState != CursorLockMode.None)
                         Cursor.lockState = CursorLockMode.None;
+                    if (!Cursor.visible)
                         Cursor.visible = true;
-                        cursorFreedByMenu = true;
-                    }
-                    else if (cursorFreedByMenu)
+                    cursorFreedByMenu = true;
+                }
+                else if (cursorFreedByMenu)
+                {
+                    cursorFreedByMenu = false;
+                    if (!Important.mouseUnlocked)
                     {
-                        cursorFreedByMenu = false;
                         Cursor.lockState = CursorLockMode.Locked;
                         Cursor.visible = false;
                     }
@@ -1072,7 +1070,7 @@ namespace iiMenu.Menu
                                     if (categoryIndex < Buttons.categoryNames.Length)
                                     {
                                         string catName = Buttons.categoryNames[categoryIndex];
-                                        enabledMods.AddRange(buttonList.Where(v => v.enabled && !v.hideFromArraylist && (!hideSettings || !catName.Contains("Settings")) && (!hideMacros || !catName.Contains("Macro"))));
+                                        enabledMods.AddRange(buttonList.Where(v => v.enabled && !v.hideFromArraylist && (!hideSettings || !catName.Contains("Settings")) && (!onlyModsArraylist || Buttons.IsModCategory(categoryIndex)) && (!hideMacros || !catName.Contains("Macro"))));
                                     }
                                     categoryIndex++;
                                 }
@@ -2093,8 +2091,7 @@ namespace iiMenu.Menu
             if (!method.label)
             {
                 GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                if (!Input.GetKey(KeyCode.Q) && !isKeyboardPc)
-                    buttonObject.layer = 2;
+                buttonObject.layer = 2;
 
                 buttonObject.GetComponent<BoxCollider>().isTrigger = true;
                 buttonObject.transform.parent = menu.transform;
@@ -2299,8 +2296,7 @@ namespace iiMenu.Menu
 
         private static void AddSearchButton()
         {            GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            if (!Input.GetKey(KeyCode.Q) && !isKeyboardPc)
-                buttonObject.layer = 2;
+            buttonObject.layer = 2;
 
             buttonObject.GetComponent<BoxCollider>().isTrigger = true;
             buttonObject.transform.parent = menu.transform;
@@ -2448,8 +2444,7 @@ namespace iiMenu.Menu
         {
             bool infoScreenEnabled = Buttons.GetIndex("Info Screen").enabled;
             GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            if (!Input.GetKey(KeyCode.Q) && !isKeyboardPc)
-                buttonObject.layer = 2;
+            buttonObject.layer = 2;
 
             buttonObject.GetComponent<BoxCollider>().isTrigger = true;
             buttonObject.transform.parent = menu.transform;
@@ -2495,8 +2490,7 @@ namespace iiMenu.Menu
 
         private static void AddUpdateButton()
         {            GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            if (!Input.GetKey(KeyCode.Q) && !isKeyboardPc)
-                buttonObject.layer = 2;
+            buttonObject.layer = 2;
 
             buttonObject.GetComponent<BoxCollider>().isTrigger = true;
             buttonObject.transform.parent = menu.transform;
@@ -2542,8 +2536,7 @@ namespace iiMenu.Menu
 
         private static void AddReturnButton(bool offcenteredPosition)
         {            GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            if (!Input.GetKey(KeyCode.Q) && !isKeyboardPc)
-                buttonObject.layer = 2;
+            buttonObject.layer = 2;
 
             buttonObject.GetComponent<BoxCollider>().isTrigger = true;
             buttonObject.transform.parent = menu.transform;
@@ -2604,8 +2597,7 @@ namespace iiMenu.Menu
             if (!method.label)
             {
                 GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                if (!Input.GetKey(KeyCode.Q) && !isKeyboardPc)
-                    buttonObject.layer = 2;
+                buttonObject.layer = 2;
 
                 buttonObject.GetComponent<BoxCollider>().isTrigger = true;
                 buttonObject.transform.parent = menu.transform;
@@ -3125,7 +3117,6 @@ namespace iiMenu.Menu
             if (inTextInput)
             {
                 GameObject searchBoxObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                if (!Input.GetKey(KeyCode.Q) && !isKeyboardPc)
                     searchBoxObject.layer = 2;
 
                 searchBoxObject.GetComponent<BoxCollider>().isTrigger = true;
@@ -3280,7 +3271,7 @@ namespace iiMenu.Menu
                                 if (categoryIndex < Buttons.categoryNames.Length)
                                 {
                                     string catName = Buttons.categoryNames[categoryIndex];
-                                    enabledMods.AddRange(buttonList.Where(v => v.enabled && !v.hideFromArraylist && (!hideSettings || !catName.Contains("Settings")) && (!hideMacros || !catName.Contains("Macro"))));
+                                    enabledMods.AddRange(buttonList.Where(v => v.enabled && !v.hideFromArraylist && (!hideSettings || !catName.Contains("Settings")) && (!onlyModsArraylist || Buttons.IsModCategory(categoryIndex)) && (!hideMacros || !catName.Contains("Macro"))));
                                 }
                                 categoryIndex++;
                             }
@@ -3332,19 +3323,25 @@ namespace iiMenu.Menu
 
                         GameObject coverObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
                         Object.Destroy(coverObj.GetComponent<BoxCollider>());
-                        if (!Input.GetKey(KeyCode.Q) && !isKeyboardPc)
                             coverObj.layer = 2;
                         coverObj.transform.parent = menu.transform;
                         coverObj.transform.localRotation = Quaternion.Euler(90f, 180f, 180f);
                         coverObj.transform.localScale = new Vector3(0.01f, coverSizeY, coverSizeZ);
                         coverObj.transform.localPosition = new Vector3(0.56f, 0f, coverZ);
 
-                        Material coverMat = new Material(LoadAsset<Shader>("Chams"));
+                        if (musicCoverMat == null)
+                            musicCoverMat = new Material(LoadAsset<Shader>("Chams"));
                         if (Important.ValidData && Important.Icon != null)
-                            coverMat.SetTexture("_MainTex", Important.Icon);
+                        {
+                            musicCoverMat.color = Color.white;
+                            musicCoverMat.SetTexture("_MainTex", Important.Icon);
+                        }
                         else
-                            coverMat.color = Color.black;
-                        coverObj.GetComponent<Renderer>().material = coverMat;
+                        {
+                            musicCoverMat.SetTexture("_MainTex", null);
+                            musicCoverMat.color = Color.black;
+                        }
+                        coverObj.GetComponent<Renderer>().material = musicCoverMat;
 
                         FollowMenuSettings(coverObj);
 
@@ -3394,7 +3391,6 @@ namespace iiMenu.Menu
                             float btnY = yOffsets[c];
 
                             GameObject btn = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                            if (!Input.GetKey(KeyCode.Q) && !isKeyboardPc)
                                 btn.layer = 2;
                             btn.GetComponent<BoxCollider>().isTrigger = true;
                             btn.transform.parent = menu.transform;
@@ -3500,8 +3496,341 @@ namespace iiMenu.Menu
                 }
             }
 
+            if (themeType == 70 && menuBackground != null)
+                CreateThemeEffects(menuBackground);
+
             menu.transform.localScale *= scaleWithPlayer && XRSettings.isDeviceActive ? GTPlayer.Instance.scale * menuScale : menuScale;
             return menu;
+        }
+
+        private class ThemeEffects : MonoBehaviour
+        {
+            public Renderer[] lightRenderers;
+            public Color[] baseColors;
+            public Transform[] snowTransforms;
+            public Renderer[] snowRenderers;
+            public float[] snowSpeeds;
+            public float[] snowPhases;
+            public float[] snowBaseY;
+            public float snowTop;
+            public float snowBottom;
+            public float snowHalfW;
+            public float snowX;
+            private MaterialPropertyBlock propBlock;
+
+            void Awake()
+            {
+                propBlock = new MaterialPropertyBlock();
+            }
+
+            void Update()
+            {
+                if (lightRenderers != null && baseColors != null)
+                {
+                    float phase = Time.time * 3.2f;
+                    for (int i = 0; i < lightRenderers.Length; i++)
+                    {
+                        Renderer r = lightRenderers[i];
+                        if (r == null)
+                            continue;
+
+                        float wave = 0.5f + 0.5f * Mathf.Sin(phase + i * 1.15f);
+                        Color core = baseColors[i];
+                        Color bright = Color.Lerp(core, Color.white, 0.35f) * 1.25f;
+                        Color c = Color.Lerp(core * 0.78f, bright, wave);
+                        c.a = 1f;
+                        r.GetPropertyBlock(propBlock);
+                        propBlock.SetColor("_Color", c);
+                        propBlock.SetColor("_BaseColor", c);
+                        r.SetPropertyBlock(propBlock);
+                    }
+                }
+
+                if (snowTransforms != null)
+                {
+                    float dt = Time.deltaTime;
+                    float time = Time.time;
+                    float span = Mathf.Max(0.05f, snowTop - snowBottom);
+
+                    for (int i = 0; i < snowTransforms.Length; i++)
+                    {
+                        Transform tr = snowTransforms[i];
+                        if (tr == null)
+                            continue;
+
+                        Vector3 pos = tr.localPosition;
+                        pos.z -= snowSpeeds[i] * dt;
+                        if (pos.z < snowBottom)
+                            pos.z = snowTop;
+
+                        float sway = Mathf.Sin(time * 1.4f + snowPhases[i]) * 0.008f;
+                        pos.y = Mathf.Clamp(snowBaseY[i] + sway, -snowHalfW, snowHalfW);
+                        pos.x = snowX;
+                        tr.localPosition = pos;
+
+                        if (snowRenderers != null && i < snowRenderers.Length && snowRenderers[i] != null)
+                        {
+                            float norm = (pos.z - snowBottom) / span;
+                            float edgeFade = Mathf.Clamp01(Mathf.Min(norm, 1f - norm) * 6f);
+                            Color sc = new Color(1f, 1f, 1f, edgeFade * 0.52f);
+                            snowRenderers[i].GetPropertyBlock(propBlock);
+                            propBlock.SetColor("_Color", sc);
+                            snowRenderers[i].SetPropertyBlock(propBlock);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static Shader themeShader;
+        private static Material borderMat;
+        private static Material lightMat;
+        private static Material snowMat;
+        private static Texture2D snowTex;
+        private static Mesh borderMesh;
+        private static Vector2 borderSize;
+
+        private static Texture2D CreateSnowTexture()
+        {
+            if (snowTex != null)
+                return snowTex;
+
+            const int size = 16;
+            snowTex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            Color[] pixels = new Color[size * size];
+            float half = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - half) / half;
+                    float dy = (y - half) / half;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Pow(Mathf.Clamp01(1f - d), 1.7f);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+            snowTex.SetPixels(pixels);
+            snowTex.Apply(false, true);
+            return snowTex;
+        }
+
+        private static Mesh CreateBorderMesh(float uHalfW, float uHalfH, float frontX)
+        {
+            Vector2 extents = new Vector2(uHalfW, uHalfH);
+            if (borderMesh != null && (borderSize - extents).sqrMagnitude < 1e-6f)
+                return borderMesh;
+
+            List<Vector3> pts = new List<Vector3>(140);
+            int topSteps = 28;
+            int sideSteps = 34;
+            float offset = 0.0022f;
+            float waveAmp = 0.0026f;
+
+            for (int i = 0; i < topSteps; i++)
+            {
+                float t = i / (float)topSteps;
+                float y = Mathf.Lerp(-uHalfW, uHalfW, t);
+                float w = Mathf.Sin(t * Mathf.PI * 6f) * waveAmp;
+                pts.Add(new Vector3(frontX, y, uHalfH + offset + w));
+            }
+            for (int i = 0; i < sideSteps; i++)
+            {
+                float t = i / (float)sideSteps;
+                float z = Mathf.Lerp(uHalfH, -uHalfH, t);
+                float w = Mathf.Sin(t * Mathf.PI * 8f) * waveAmp;
+                pts.Add(new Vector3(frontX, uHalfW + offset + w, z));
+            }
+            for (int i = 0; i < topSteps; i++)
+            {
+                float t = i / (float)topSteps;
+                float y = Mathf.Lerp(uHalfW, -uHalfW, t);
+                float w = Mathf.Sin(t * Mathf.PI * 6f) * waveAmp;
+                pts.Add(new Vector3(frontX, y, -uHalfH - offset - w));
+            }
+            for (int i = 0; i < sideSteps; i++)
+            {
+                float t = i / (float)sideSteps;
+                float z = Mathf.Lerp(-uHalfH, uHalfH, t);
+                float w = Mathf.Sin(t * Mathf.PI * 8f) * waveAmp;
+                pts.Add(new Vector3(frontX, -uHalfW - offset - w, z));
+            }
+
+            int n = pts.Count;
+            Vector3[] verts = new Vector3[(n + 1) * 2];
+            int[] tris = new int[n * 6];
+            float halfThick = 0.0019f;
+
+            for (int i = 0; i <= n; i++)
+            {
+                Vector3 prev = pts[(i - 1 + n) % n];
+                Vector3 curr = pts[i % n];
+                Vector3 next = pts[(i + 1) % n];
+                Vector3 tan = next - prev;
+                tan.x = 0f;
+                if (tan.sqrMagnitude < 1e-8f)
+                    tan = Vector3.up;
+                tan.Normalize();
+                Vector3 norm = new Vector3(0f, -tan.z, tan.y);
+
+                verts[i * 2] = curr - norm * halfThick;
+                verts[i * 2 + 1] = curr + norm * halfThick;
+            }
+
+            for (int i = 0; i < n; i++)
+            {
+                int v = i * 2;
+                int tIdx = i * 6;
+                tris[tIdx] = v;
+                tris[tIdx + 1] = v + 2;
+                tris[tIdx + 2] = v + 1;
+                tris[tIdx + 3] = v + 1;
+                tris[tIdx + 4] = v + 2;
+                tris[tIdx + 5] = v + 3;
+            }
+
+            if (borderMesh != null)
+                Destroy(borderMesh);
+
+            borderMesh = new Mesh();
+            borderMesh.SetVertices(verts);
+            borderMesh.SetTriangles(tris, 0);
+            borderMesh.RecalculateNormals();
+            borderSize = extents;
+            return borderMesh;
+        }
+
+        private static void CreateThemeEffects(GameObject bg)
+        {
+            if (themeShader == null)
+                themeShader = Shader.Find("Universal Render Pipeline/Unlit");
+
+            if (borderMat == null)
+                borderMat = new Material(Shader.Find("Sprites/Default") ?? themeShader) { color = new Color32(34, 175, 58, 255) };
+
+            if (lightMat == null)
+            {
+                lightMat = new Material(themeShader) { color = Color.white };
+                if (lightMat.HasProperty("_BaseColor"))
+                    lightMat.SetColor("_BaseColor", Color.white);
+            }
+
+            GameObject root = new GameObject("ThemeEffects");
+            root.transform.SetParent(menu.transform, false);
+            root.transform.localPosition = bg.transform.localPosition;
+            root.transform.localScale = new Vector3(1f / 0.1f, 1f / 0.3f, 1f / 0.3825f);
+
+            Vector3 bgScale = bg.transform.localScale;
+            float uDepth = bgScale.x * 0.1f;
+            float uHalfW = bgScale.y * 0.3f * 0.5f;
+            float uHalfH = bgScale.z * 0.3825f * 0.5f;
+            float frontX = uDepth * 0.5f + 0.0006f;
+
+            GameObject borderObj = new GameObject("Border");
+            borderObj.transform.SetParent(root.transform, false);
+            borderObj.AddComponent<MeshFilter>().sharedMesh = CreateBorderMesh(uHalfW, uHalfH, frontX);
+            borderObj.AddComponent<MeshRenderer>().sharedMaterial = borderMat;
+
+            Color[] palette =
+            {
+                new Color(1f, 0.14f, 0.22f),
+                new Color(0.15f, 1f, 0.38f),
+                new Color(1f, 0.88f, 0.16f),
+                new Color(0.16f, 0.90f, 1f),
+                new Color(1f, 0.24f, 0.92f)
+            };
+
+            List<Vector3> lightPos = new List<Vector3>(24);
+            List<float> lightAngles = new List<float>(24);
+            float wireR = uHalfW + 0.003f;
+            float wireT = uHalfH + 0.003f;
+
+            for (int i = 0; i < 5; i++)
+            {
+                float t = i / 4f;
+                float y = Mathf.Lerp(-uHalfW * 0.84f, uHalfW * 0.84f, t);
+                lightPos.Add(new Vector3(0f, y, wireT));
+                lightAngles.Add((i % 2 == 0 ? 18f : -18f) + 45f);
+                lightPos.Add(new Vector3(0f, -y, -wireT));
+                lightAngles.Add((i % 2 == 0 ? -18f : 18f) + 45f);
+            }
+            for (int i = 0; i < 6; i++)
+            {
+                float t = i / 5f;
+                float z = Mathf.Lerp(-uHalfH * 0.85f, uHalfH * 0.85f, t);
+                lightPos.Add(new Vector3(0f, wireR, z));
+                lightAngles.Add((i % 2 == 0 ? 16f : -16f) + 45f);
+                lightPos.Add(new Vector3(0f, -wireR, -z));
+                lightAngles.Add((i % 2 == 0 ? -16f : 16f) + 45f);
+            }
+
+            Renderer[] lightRenderers = new Renderer[lightPos.Count];
+            Color[] lightColors = new Color[lightPos.Count];
+
+            for (int i = 0; i < lightPos.Count; i++)
+            {
+                GameObject lightObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Destroy(lightObj.GetComponent<Collider>());
+                lightObj.transform.SetParent(root.transform, false);
+                lightObj.transform.localPosition = lightPos[i];
+                lightObj.transform.localRotation = Quaternion.Euler(lightAngles[i], 0f, 0f);
+                lightObj.transform.localScale = new Vector3(uDepth + 0.002f, 0.0068f, 0.0115f);
+                Renderer r = lightObj.GetComponent<Renderer>();
+                r.sharedMaterial = lightMat;
+                lightRenderers[i] = r;
+                lightColors[i] = palette[i % palette.Length];
+            }
+
+            if (snowMat == null)
+                snowMat = new Material(Shader.Find("Sprites/Default") ?? themeShader) { mainTexture = CreateSnowTexture(), color = Color.white };
+
+            const int snowCount = 26;
+            Transform[] snowTransforms = new Transform[snowCount];
+            Renderer[] snowRenderers = new Renderer[snowCount];
+            float[] snowSpeeds = new float[snowCount];
+            float[] snowPhases = new float[snowCount];
+            float[] snowBaseY = new float[snowCount];
+            float snowHalfW = Mathf.Max(0.02f, uHalfW - 0.018f);
+            float snowTop = uHalfH - 0.014f;
+            float snowBottom = -uHalfH + 0.014f;
+            float snowX = uDepth * 0.5f + 0.0004f;
+
+            for (int i = 0; i < snowCount; i++)
+            {
+                GameObject flake = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                Destroy(flake.GetComponent<Collider>());
+                flake.transform.SetParent(root.transform, false);
+                float baseY = Random.Range(-snowHalfW, snowHalfW);
+                float startZ = Mathf.Lerp(snowBottom, snowTop, (i + 0.5f) / snowCount);
+                float sz = Random.Range(0.0045f, 0.0085f);
+                flake.transform.localPosition = new Vector3(snowX, baseY, startZ);
+                flake.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+                flake.transform.localScale = new Vector3(sz, sz, 1f);
+                Renderer fr = flake.GetComponent<Renderer>();
+                fr.sharedMaterial = snowMat;
+                snowTransforms[i] = flake.transform;
+                snowRenderers[i] = fr;
+                snowSpeeds[i] = Random.Range(0.045f, 0.095f);
+                snowPhases[i] = Random.Range(0f, Mathf.PI * 2f);
+                snowBaseY[i] = baseY;
+            }
+
+            ThemeEffects fx = root.AddComponent<ThemeEffects>();
+            fx.lightRenderers = lightRenderers;
+            fx.baseColors = lightColors;
+            fx.snowTransforms = snowTransforms;
+            fx.snowRenderers = snowRenderers;
+            fx.snowSpeeds = snowSpeeds;
+            fx.snowPhases = snowPhases;
+            fx.snowBaseY = snowBaseY;
+            fx.snowTop = snowTop;
+            fx.snowBottom = snowBottom;
+            fx.snowHalfW = snowHalfW;
+            fx.snowX = snowX;
         }
 
         private static Vector3? recenterPosition;
@@ -3677,7 +4006,7 @@ namespace iiMenu.Menu
                         if (reference == null)
                             CreateReference();
 
-                        if ((Mouse.current.leftButton.isPressed && !isMouseDown) || (Keyboard.current != null && Keyboard.current.bKey.wasPressedThisFrame))
+                        if (Mouse.current.leftButton.isPressed && !isMouseDown)
                         {
                             PressFromScreenPoint(Mouse.current.position.ReadValue());
                         }
@@ -3754,13 +4083,14 @@ namespace iiMenu.Menu
             if (!FirstPersonMouseMode || menu == null || Mouse.current == null)
                 return;
 
-            bool mousePressed = Mouse.current.leftButton.isPressed || (Keyboard.current != null && Keyboard.current.bKey.wasPressedThisFrame);
+            bool mousePressed = Mouse.current.leftButton.isPressed;
             if (mousePressed && !isMouseDown)
                 PressFromScreenPoint(Mouse.current.position.ReadValue());
 
             isMouseDown = Mouse.current.leftButton.isPressed;
         }
 
+        private static Material musicCoverMat;
         private static int menuOpenCount;
 
         public static event Action OnMenuOpened;
@@ -4162,7 +4492,6 @@ namespace iiMenu.Menu
             {
                 GameObject button = GameObject.CreatePrimitive(PrimitiveType.Cube);
 
-                if (!Input.GetKey(KeyCode.Q) && !(inTextInput && isKeyboardPc))
                     button.layer = 2;
 
                 button.GetComponent<BoxCollider>().isTrigger = true;
@@ -4222,7 +4551,6 @@ namespace iiMenu.Menu
             {
                 GameObject button = GameObject.CreatePrimitive(PrimitiveType.Cube);
 
-                if (!Input.GetKey(KeyCode.Q) && !(inTextInput && isKeyboardPc))
                     button.layer = 2;
 
                 button.GetComponent<BoxCollider>().isTrigger = true;
@@ -4309,7 +4637,6 @@ namespace iiMenu.Menu
         {
             GameObject button = GameObject.CreatePrimitive(PrimitiveType.Cube);
 
-            if (!Input.GetKey(KeyCode.Q) && !(inTextInput && isKeyboardPc))
                 button.layer = 2;
 
             button.GetComponent<BoxCollider>().isTrigger = true;
@@ -4855,18 +5182,67 @@ namespace iiMenu.Menu
                 Right = GunTransform.right;
             }
 
-            Physics.Raycast(StartPosition + Direction / 4f * (scaleWithPlayer ? GTPlayer.Instance.scale : 1f), Direction, out var Ray, 512f, overrideLayerMask ?? NoInvisLayerMask());
-            if (shouldBePC)
+            int rayMask = overrideLayerMask ?? NoInvisLayerMask();
+            Ray worldRay = shouldBePC && TPC != null
+                ? TPC.ScreenPointToRay(Mouse.current.position.ReadValue())
+                : new Ray(StartPosition + Direction / 4f * (scaleWithPlayer ? GTPlayer.Instance.scale : 1f), Direction);
+
+            if (shouldBePC && TPC != null)
+                Direction = worldRay.direction;
+
+            if (shouldBePC && Mouse.current != null)
             {
-                Ray ray = TPC.ScreenPointToRay(Mouse.current.position.ReadValue());
-                Physics.Raycast(ray, out Ray, 512f, NoInvisLayerMask());
-                Direction = ray.direction;
+                float scroll = Mouse.current.scroll.ReadValue().y;
+                if (Mathf.Abs(scroll) > 0.01f)
+                    gunAirDistance = Mathf.Clamp(gunAirDistance + Mathf.Sign(scroll) * Mathf.Clamp(gunAirDistance * 0.15f, 0.75f, 15f), 2f, 250f);
             }
 
-            Vector3 EndPosition = gunLocked ? lockTarget.transform.position : Ray.point;
+            RaycastHit[] allHits = Physics.RaycastAll(worldRay, 512f, shouldBePC ? NoInvisLayerMask() : rayMask, QueryTriggerInteraction.Collide);
+            RaycastHit Ray = default;
+            float bestDist = float.MaxValue;
+            Transform localRigTr = VRRig.LocalRig != null ? VRRig.LocalRig.transform : null;
+            Transform offlineRigTr = GorillaTagger.Instance != null && GorillaTagger.Instance.offlineVRRig != null ? GorillaTagger.Instance.offlineVRRig.transform : null;
+            Transform playerTurnTr = GorillaTagger.Instance != null ? GorillaTagger.Instance.transform : null;
 
-            if (EndPosition == Vector3.zero)
-                EndPosition = StartPosition + Direction * 512f;
+            for (int i = 0; i < allHits.Length; i++)
+            {
+                RaycastHit h = allHits[i];
+                Collider col = h.collider;
+                if (col == null)
+                    continue;
+
+                if (col.isTrigger && col.GetComponentInParent<VRRig>() == null)
+                    continue;
+
+                Transform colTr = col.transform;
+                if (menu != null && (colTr == menu.transform || colTr.IsChildOf(menu.transform)))
+                    continue;
+
+                if (localRigTr != null && (colTr == localRigTr || colTr.IsChildOf(localRigTr)))
+                    continue;
+
+                if (offlineRigTr != null && (colTr == offlineRigTr || colTr.IsChildOf(offlineRigTr)))
+                    continue;
+
+                if (playerTurnTr != null && (colTr == playerTurnTr || colTr.IsChildOf(playerTurnTr)))
+                    continue;
+
+                if (h.distance < bestDist)
+                {
+                    Ray = h;
+                    bestDist = h.distance;
+                }
+            }
+
+            if (gunLocked && (lockTarget == null || !lockTarget.gameObject.activeInHierarchy))
+            {
+                gunLocked = false;
+                lockTarget = null;
+            }
+
+            Vector3 EndPosition = gunLocked
+                ? lockTarget.transform.position
+                : (Ray.collider != null ? Ray.point : worldRay.origin + Direction * gunAirDistance);
 
             if (SmoothGunPointer)
             {
@@ -5782,6 +6158,8 @@ namespace iiMenu.Menu
         public static T GetRandomType<T>(float decayTime = 0f) where T : Object
         {
             T[] allOfType = GetAllType<T>();
+            if (allOfType.Length == 0)
+                return null;
 
             if (!(Time.time > randomDecayTime)) return allOfType[(int)(randomIndex * allOfType.Length)];
             randomIndex = Random.Range(0f, 1f);
@@ -5801,20 +6179,8 @@ namespace iiMenu.Menu
         }
 
         private static readonly Dictionary<string, GameObject> objectPool = new Dictionary<string, GameObject>();
+        private static readonly Dictionary<string, float> missingObjectRetryAt = new Dictionary<string, float>();
 
-        /// Retrieves a GameObject by name, using a cache to avoid repeated scene searches.
-        /// <param name="find">
-        /// The name of the GameObject to locate in the scene.
-        /// </param>
-        /// <returns>
-        /// The found GameObject if it exists; otherwise, null.
-        /// </returns>
-        /// <remarks>
-        /// The method first checks an internal object pool for a cached reference.
-        /// If not found, it falls back to <see cref="GameObject.Find"> and caches the result
-        /// for future lookups. This reduces the performance cost of repeated
-        /// <see cref="GameObject.Find"/> calls.
-        /// </remarks>
         public static GameObject GetObject(string find)
         {
             if (objectPool.TryGetValue(find, out GameObject go))
@@ -5824,9 +6190,17 @@ namespace iiMenu.Menu
                 objectPool.Remove(find);
             }
 
+            if (missingObjectRetryAt.TryGetValue(find, out float retryAt) && Time.unscaledTime < retryAt)
+                return null;
+
             GameObject tgo = GameObject.Find(find);
             if (tgo != null)
+            {
                 objectPool[find] = tgo;
+                missingObjectRetryAt.Remove(find);
+            }
+            else
+                missingObjectRetryAt[find] = Time.unscaledTime + 1.5f;
 
             return tgo;
         }
@@ -6772,14 +7146,18 @@ namespace iiMenu.Menu
         private static int? noInvisLayerMask;
         public static int NoInvisLayerMask()
         {
-            noInvisLayerMask ??= ~(
-                1 << LayerMask.NameToLayer("TransparentFX") |
-                1 << LayerMask.NameToLayer("Ignore Raycast") | 
-                1 << LayerMask.NameToLayer("Zone") |
-                1 << LayerMask.NameToLayer("Gorilla Trigger") |
-                1 << LayerMask.NameToLayer("Gorilla Boundary") |
-                1 << LayerMask.NameToLayer("GorillaCosmetics") |
-                1 << LayerMask.NameToLayer("GorillaParticle"));
+            if (noInvisLayerMask == null)
+            {
+                int mask = 0;
+                string[] ignored = { "TransparentFX", "Ignore Raycast", "Zone", "Gorilla Trigger", "Gorilla Boundary", "GorillaCosmetics", "GorillaParticle", "UI" };
+                for (int i = 0; i < ignored.Length; i++)
+                {
+                    int layer = LayerMask.NameToLayer(ignored[i]);
+                    if (layer >= 0)
+                        mask |= 1 << layer;
+                }
+                noInvisLayerMask = ~mask;
+            }
 
             return noInvisLayerMask ?? GTPlayer.Instance.locomotionEnabledLayers;
         }
@@ -6842,7 +7220,7 @@ namespace iiMenu.Menu
                                 HandleKeybindTrigger(target);
                                 break;
                             }
-                            case true when !ignoreForce && menuButtonIndex != 2 && ((leftGrab && !joystickMenu) || (joystickMenu && rightJoystick.y > 0.5f && leftTrigger > 0.5f)):
+                            case true when !ignoreForce && IsFavoriteInput():
                             {
                                 if (IsRebinding)
                                 {
@@ -6850,13 +7228,13 @@ namespace iiMenu.Menu
                                     {
                                         target.rebindKey = null;
                                         VRRig.LocalRig.PlayHandTapLocal(48, rightHand, 0.4f);
-                                        NotificationManager.SendNotification("<color=grey>[</color><color=purple>REBINDS</color><color=grey>]</color> Successfully rebinded mod to deafult.");
+                                        NotificationManager.SendNotification("<color=grey>[</color><color=purple>REBINDS</color><color=grey>]</color> Successfully rebinded mod to default.");
                                     }
                                     else
                                     {
                                         target.rebindKey = BindInput;
                                         VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
-                                        NotificationManager.SendNotification("<color=grey>[</color><color=purple>BINDS</color><color=grey>]</color> Successfully rebinded mod to {BindInput}.");
+                                        NotificationManager.SendNotification($"<color=grey>[</color><color=purple>BINDS</color><color=grey>]</color> Successfully rebinded mod to {BindInput}.");
                                     }
                                 }
                                 else
@@ -6985,6 +7363,21 @@ namespace iiMenu.Menu
         /// from a menu; otherwise, <see langword="false"/>.</param>
         /// <param name="ignoreForce">Indicates whether to ignore any force constraints when toggling the button. Set to <see langword="true"/> to
         /// ignore force constraints; otherwise, <see langword="false"/>.</param>
+        private static bool IsFavoriteInput()
+        {
+            if (Mouse.current != null && Mouse.current.rightButton.isPressed && Mouse.current.leftButton.isPressed)
+                return true;
+
+            if (joystickMenu)
+                return rightJoystick.y > 0.5f && leftTrigger > 0.5f;
+
+            if (menuButtonIndex == 2)
+                return false;
+
+            bool menuHandIsRight = bothHands ? openedwithright : rightHand;
+            return menuHandIsRight ? rightGrab : leftGrab;
+        }
+
         public static void Toggle(ButtonInfo buttonInfo, bool fromMenu = false, bool ignoreForce = false) =>
             Toggle(buttonInfo.buttonText, fromMenu, ignoreForce);
 
@@ -7018,7 +7411,7 @@ namespace iiMenu.Menu
                         HandleKeybindTrigger(target);
                         break;
                     }
-                    case true when menuButtonIndex != 2 && ((leftGrab && !joystickMenu) || (joystickMenu && rightJoystick.y > 0.5f && leftTrigger > 0.5f)):
+                    case true when IsFavoriteInput():
                     {
                         if (IsRebinding)
                         {
@@ -7026,13 +7419,13 @@ namespace iiMenu.Menu
                             {
                                 target.rebindKey = null;
                                 VRRig.LocalRig.PlayHandTapLocal(48, rightHand, 0.4f);
-                                NotificationManager.SendNotification("<color=grey>[</color><color=purple>REBINDS</color><color=grey>]</color> Successfully rebinded mod to deafult.");
+                                NotificationManager.SendNotification("<color=grey>[</color><color=purple>REBINDS</color><color=grey>]</color> Successfully rebinded mod to default.");
                             }
                             else
                             {
                                 target.rebindKey = BindInput;
                                 VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
-                                NotificationManager.SendNotification("<color=grey>[</color><color=purple>BINDS</color><color=grey>]</color> Successfully rebinded mod to {BindInput}.");
+                                NotificationManager.SendNotification($"<color=grey>[</color><color=purple>BINDS</color><color=grey>]</color> Successfully rebinded mod to {BindInput}.");
                             }
                         }
                         else
@@ -7661,6 +8054,7 @@ jgs \_   _/ |Oo\
         public static int gunVariation;
         public static int GunDirection;
         public static int GunLineQuality = 50;
+        private static float gunAirDistance = 20f;
 
         public static bool GunSpawned;
         public static bool gunLocked;

@@ -250,7 +250,8 @@ namespace iiMenu.Managers
                                 {
                                     if (!button.enabled || button.hideFromArraylist || (hideSettings && (categoryIndex >= Buttons.categoryNames.Length ||
                                                                              Buttons.categoryNames[categoryIndex]
-                                                                                 .Contains("Settings")))) continue;
+                                                                                 .Contains("Settings"))) ||
+                                        (onlyModsArraylist && !Buttons.IsModCategory(categoryIndex))) continue;
                                     string buttonText = button.overlapText ?? button.buttonText;
 
                                     if (inputTextColor != "green")

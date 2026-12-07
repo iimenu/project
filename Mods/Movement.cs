@@ -574,21 +574,12 @@ namespace iiMenu.Mods
             Transform head = GorillaTagger.Instance?.headCollider != null ? GorillaTagger.Instance.headCollider.transform : GTPlayer.Instance.transform;
             if (Mathf.Abs(leftJoystick.x) > 0.2f || Mathf.Abs(leftJoystick.y) > 0.2f || Mathf.Abs(rightJoystick.y) > 0.2f)
                 moveDir += head.forward * leftJoystick.y + head.right * leftJoystick.x + Vector3.up * rightJoystick.y;
-            if (Keyboard.current != null)
-            {
-                if (Keyboard.current.wKey.isPressed)
-                    moveDir += head.forward;
-                if (Keyboard.current.sKey.isPressed)
-                    moveDir -= head.forward;
-                if (Keyboard.current.dKey.isPressed)
-                    moveDir += head.right;
-                if (Keyboard.current.aKey.isPressed)
-                    moveDir -= head.right;
-                if (Keyboard.current.spaceKey.isPressed)
-                    moveDir += Vector3.up;
-                if (Keyboard.current.leftCtrlKey.isPressed)
-                    moveDir -= Vector3.up;
-            }
+            if (Input.GetKey(KeyCode.W)) moveDir += head.forward;
+            if (Input.GetKey(KeyCode.S)) moveDir -= head.forward;
+            if (Input.GetKey(KeyCode.D)) moveDir += head.right;
+            if (Input.GetKey(KeyCode.A)) moveDir -= head.right;
+            if (Input.GetKey(KeyCode.Space)) moveDir += Vector3.up;
+            if (Input.GetKey(KeyCode.LeftControl)) moveDir -= Vector3.up;
             if (moveDir != Vector3.zero)
             {
                 GTPlayer.Instance.transform.position += moveDir.normalized * (Time.deltaTime * FlySpeed);
@@ -3566,8 +3557,32 @@ namespace iiMenu.Mods
         }
 
         private static float spinBotAngle;
+        private static bool spinBotActive;
+        private static bool spinBotKeyHeld;
+
+        public static void SpinBotUpdate()
+        {
+            bool pressed = rightTrigger > 0.5f || (!inTextInput && !isSearching && !keyboardWithToggleButton && Input.GetKey(KeyCode.T));
+            if (pressed && !spinBotKeyHeld)
+                spinBotActive = !spinBotActive;
+            spinBotKeyHeld = pressed;
+
+            ghostException = spinBotActive && menu == null;
+        }
+
+        public static void DisableSpinBot()
+        {
+            spinBotActive = false;
+            spinBotKeyHeld = false;
+            TorsoPatch.VRRigLateUpdate -= TorsoPatch_VRRigLateUpdate;
+            ghostException = false;
+        }
+
         public static void TorsoPatch_VRRigLateUpdate()
         {
+            if (!spinBotActive || menu != null)
+                return;
+
             spinBotAngle += 2800f * Time.deltaTime;
             if (spinBotAngle >= 360f)
                 spinBotAngle -= 360f;
@@ -4413,6 +4428,44 @@ namespace iiMenu.Mods
         {
             ProcessPullHand(false);
             ProcessPullHand(true);
+        }
+
+        private static readonly Dictionary<bool, bool> previousGroundedPull = new Dictionary<bool, bool>();
+        public static void ProcessGroundedPullHand(bool left, bool isGrounded, Vector3 groundNormal)
+        {
+            if (left ? !leftGrab : !rightGrab)
+                return;
+
+            bool touchingGround = GTPlayer.Instance.IsHandTouching(left);
+            previousGroundedPull.TryGetValue(left, out bool wasTouchingGround);
+
+            if (isGrounded && !touchingGround && wasTouchingGround)
+            {
+                Vector3 direction = GorillaTagger.Instance.rigidbody.linearVelocity.X_Z();
+                if (direction.magnitude > 0.35f)
+                {
+                    Vector3 flatDir = direction - groundNormal * Vector3.Dot(direction, groundNormal);
+                    if (flatDir.sqrMagnitude > 0.001f)
+                    {
+                        float speedFactor = Mathf.Clamp(direction.magnitude / Mathf.Max(0.1f, GTPlayer.Instance.maxJumpSpeed), 0f, 1.35f);
+                        float scale = scaleWithPlayer ? GTPlayer.Instance.scale : 1f;
+                        GTPlayer.Instance.transform.position += flatDir.normalized * (speedFactor * (pullPower * 2.5f)) * scale;
+                    }
+                }
+            }
+
+            previousGroundedPull[left] = touchingGround;
+        }
+
+        public static void GroundedPullMod()
+        {
+            if (GTPlayer.Instance == null || GorillaTagger.Instance == null || GorillaTagger.Instance.bodyCollider == null || GorillaTagger.Instance.rigidbody == null)
+                return;
+
+            bool isGrounded = Physics.SphereCast(GorillaTagger.Instance.bodyCollider.transform.position, 0.25f, Vector3.down, out RaycastHit floorHit, 1.35f, NoInvisLayerMask(), QueryTriggerInteraction.Ignore) && floorHit.normal.y > 0.65f;
+            Vector3 normal = isGrounded ? floorHit.normal : Vector3.up;
+            ProcessGroundedPullHand(false, isGrounded, normal);
+            ProcessGroundedPullHand(true, isGrounded, normal);
         }
 
         public static GameObject leftThrow;
@@ -7075,6 +7128,93 @@ namespace iiMenu.Mods
             timeRewindReplaying = false;
             timeRewindReplayList = null;
             timeRewindReplayIndex = -1;
+        }
+
+        private static Vector3 iceSkateVelocity;
+        private static Vector3 icePrevLeftOffset;
+        private static Vector3 icePrevRightOffset;
+        private static bool icePrevInitialized;
+
+        public static void IceSkate()
+        {
+            if (GTPlayer.Instance == null || GorillaTagger.Instance == null || GorillaTagger.Instance.rigidbody == null || GorillaTagger.Instance.bodyCollider == null || GorillaTagger.Instance.headCollider == null)
+                return;
+
+            Rigidbody rb = GorillaTagger.Instance.rigidbody;
+            Transform bodyTr = GorillaTagger.Instance.bodyCollider.transform;
+            Transform headTr = GorillaTagger.Instance.headCollider.transform;
+            float dt = Mathf.Max(0.0001f, Time.deltaTime);
+            float scale = scaleWithPlayer ? GTPlayer.Instance.scale : 1f;
+
+            Vector3 leftRel = GorillaTagger.Instance.leftHandTransform.position - bodyTr.position;
+            Vector3 rightRel = GorillaTagger.Instance.rightHandTransform.position - bodyTr.position;
+
+            if (!icePrevInitialized)
+            {
+                icePrevLeftOffset = leftRel;
+                icePrevRightOffset = rightRel;
+                iceSkateVelocity = rb.linearVelocity.X_Z();
+                icePrevInitialized = true;
+                return;
+            }
+
+            Vector3 headForward = headTr.forward.X_Z();
+            if (headForward.sqrMagnitude < 0.001f)
+                headForward = Vector3.forward;
+            else
+                headForward.Normalize();
+
+            bool grounded = GTPlayer.Instance.IsHandTouching(true) || GTPlayer.Instance.IsHandTouching(false) ||
+                (Physics.SphereCast(bodyTr.position, 0.25f, Vector3.down, out RaycastHit hit, 1.35f, NoInvisLayerMask(), QueryTriggerInteraction.Ignore) && hit.normal.y > 0.45f);
+
+            if (grounded)
+            {
+                Vector3 leftVel = ((leftRel - icePrevLeftOffset) / dt).X_Z();
+                Vector3 rightVel = ((rightRel - icePrevRightOffset) / dt).X_Z();
+
+                float leftBack = -Vector3.Dot(leftVel, headForward);
+                float rightBack = -Vector3.Dot(rightVel, headForward);
+
+                if (leftBack > 0.85f)
+                {
+                    Vector3 pushDir = Vector3.Lerp(-leftVel.normalized, headForward, 0.45f).normalized;
+                    iceSkateVelocity += pushDir * Mathf.Min(leftBack, 7f) * (3.0f * dt * scale);
+                }
+
+                if (rightBack > 0.85f)
+                {
+                    Vector3 pushDir = Vector3.Lerp(-rightVel.normalized, headForward, 0.45f).normalized;
+                    iceSkateVelocity += pushDir * Mathf.Min(rightBack, 7f) * (3.0f * dt * scale);
+                }
+
+                float speed = iceSkateVelocity.magnitude;
+                if (speed > 0.25f)
+                {
+                    Vector3 steeredDir = Vector3.RotateTowards(iceSkateVelocity.normalized, headForward, 1.25f * dt, 0f);
+                    iceSkateVelocity = steeredDir * speed;
+                }
+
+                iceSkateVelocity *= Mathf.Exp(-0.42f * dt);
+                float maxSpeed = 14f * scale;
+                if (iceSkateVelocity.magnitude > maxSpeed)
+                    iceSkateVelocity = iceSkateVelocity.normalized * maxSpeed;
+
+                if (iceSkateVelocity.sqrMagnitude > 0.02f)
+                    rb.linearVelocity = new Vector3(iceSkateVelocity.x, rb.linearVelocity.y, iceSkateVelocity.z);
+            }
+            else
+            {
+                iceSkateVelocity = rb.linearVelocity.X_Z();
+            }
+
+            icePrevLeftOffset = leftRel;
+            icePrevRightOffset = rightRel;
+        }
+
+        public static void DisableIceSkate()
+        {
+            iceSkateVelocity = Vector3.zero;
+            icePrevInitialized = false;
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿/*
+/*
  * ii Reborn
  * Portions Copyright (C) 2025–2026 Goldentrophy Software
  * Licensed under GNU GPL v3.0-or-later — see LICENSE and NOTICE.
@@ -79,6 +79,9 @@ namespace iiMenu.Utilities
         #region Private Methods
         private static BuilderTable GetBuilderTable()
         {
+            if (VRRig.LocalRig == null || VRRig.LocalRig.zoneEntity == null)
+                return null;
+
             BuilderTable.TryGetBuilderTableForZone(VRRig.LocalRig.zoneEntity.currentZone, out BuilderTable table);
             return table;
         }

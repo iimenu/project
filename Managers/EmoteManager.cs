@@ -192,6 +192,9 @@ namespace iiMenu.Managers
         public static Transform emoteHead;
         public static float emoteTime;
         public static bool rigWasEnabled = true;
+        private static System.Guid emoteClipId;
+        private static AudioClip activeEmoteSound;
+        private static bool activeEmoteLooping;
         
         
         
@@ -238,6 +241,13 @@ namespace iiMenu.Managers
         public static void StopEmote()
         {
             emoteTime = -9999f;
+            activeEmoteSound = null;
+            activeEmoteLooping = false;
+            if (emoteClipId != System.Guid.Empty)
+            {
+                try { VoiceManager.Get().StopAudioClip(emoteClipId); } catch { }
+                emoteClipId = System.Guid.Empty;
+            }
             if (audiomgr != null)
             {
                 AudioSource ausrc = audiomgr.GetComponent<AudioSource>();
@@ -287,21 +297,6 @@ namespace iiMenu.Managers
             Kyle.transform.position = bodyPivot.position - new Vector3(0f, 1.15f, 0f);
             Kyle.transform.rotation = bodyPivot.rotation;
 
-            if (GameObject.Find("EmoteCameraOffset") == null) {
-                GameObject camOffset = new GameObject("EmoteCameraOffset");
-                Transform mainCam = GorillaTagger.Instance.mainCamera.transform;
-                archiveCamPos = mainCam.localPosition;
-                archiveCamRot = mainCam.localRotation;
-                
-                camOffset.transform.SetParent(mainCam.parent, false);
-                camOffset.transform.position = mainCam.position;
-                camOffset.transform.rotation = mainCam.rotation;
-                mainCam.SetParent(camOffset.transform, true);
-                
-                camOffset.transform.position += Kyle.transform.forward * 1.5f + new Vector3(0f, 0.5f, 0f);
-                camOffset.transform.rotation *= Quaternion.Euler(0f, 180f, 0f);
-            }
-
             GorillaTagger.Instance.rigidbody.linearVelocity = Vector3.zero;
 
             Kyle.transform.Find("KyleRobot/RobotKile").gameObject.GetComponent<Renderer>().renderingLayerMask = 0;
@@ -336,11 +331,17 @@ namespace iiMenu.Managers
             AudioClip Sound = LoadSoundFromResource(emoteSound);
             Play2DAudio(Sound, 0.5f, looping);
 
-            if (GorillaTagger.Instance.myRecorder != null)
+            if (emoteClipId != System.Guid.Empty)
             {
-                GorillaTagger.Instance.myRecorder.SourceType = Recorder.InputSourceType.AudioClip;
-                GorillaTagger.Instance.myRecorder.AudioClip = Sound;
-                GorillaTagger.Instance.myRecorder.RestartRecording(true);
+                try { VoiceManager.Get().StopAudioClip(emoteClipId); } catch { }
+                emoteClipId = System.Guid.Empty;
+            }
+
+            activeEmoteSound = Sound;
+            activeEmoteLooping = looping;
+            if (Sound != null && Photon.Pun.PhotonNetwork.InRoom)
+            {
+                try { emoteClipId = VoiceManager.Get().AudioClip(Sound, iiMenu.Mods.SoundboardManager.MuteWhilePlaying, iiMenu.Mods.SoundboardManager.MicVolume); } catch { }
             }
 
             emoteTime = Time.time + (animationTime > 0f ? animationTime : Animation.length) + (looping ? 999999999999999f : 0);
@@ -361,7 +362,7 @@ namespace iiMenu.Managers
                     {
                         VRRig.LocalRig.enabled = false;
 
-                        VRRig.LocalRig.transform.position = EmoteManager.emoteSpine.position - (EmoteManager.emoteSpine.right / 2.5f);
+                        VRRig.LocalRig.transform.position = EmoteManager.emoteSpine.position;
                         VRRig.LocalRig.transform.rotation = Quaternion.Euler(new Vector3(0f, EmoteManager.emoteSpine.rotation.eulerAngles.y, 0f));
 
                         VRRig.LocalRig.leftHand.rigTarget.transform.position = EmoteManager.emoteLeftHand.position;
@@ -369,6 +370,10 @@ namespace iiMenu.Managers
 
                         VRRig.LocalRig.leftHand.rigTarget.transform.rotation = EmoteManager.emoteLeftHand.rotation * Quaternion.Euler(0, 0, 75);
                         VRRig.LocalRig.rightHand.rigTarget.transform.rotation = EmoteManager.emoteRightHand.rotation * Quaternion.Euler(180, 0, -75);
+                    }
+                    if (activeEmoteLooping && activeEmoteSound != null && Photon.Pun.PhotonNetwork.InRoom && !VoiceManager.Get().AudioClips.Any(c => c.Id == emoteClipId))
+                    {
+                        try { emoteClipId = VoiceManager.Get().AudioClip(activeEmoteSound, iiMenu.Mods.SoundboardManager.MuteWhilePlaying, iiMenu.Mods.SoundboardManager.MicVolume); } catch { }
                     }
                 }
                 else
@@ -385,11 +390,12 @@ namespace iiMenu.Managers
                         EmoteManager.emoteRightHand = null;
                         EmoteManager.emoteHead = null;
 
-                        if (GorillaTagger.Instance.myRecorder != null)
+                        activeEmoteSound = null;
+                        activeEmoteLooping = false;
+                        if (emoteClipId != System.Guid.Empty)
                         {
-                            GorillaTagger.Instance.myRecorder.SourceType = Recorder.InputSourceType.Microphone;
-                            GorillaTagger.Instance.myRecorder.AudioClip = null;
-                            GorillaTagger.Instance.myRecorder.RestartRecording(true);
+                            try { VoiceManager.Get().StopAudioClip(emoteClipId); } catch { }
+                            emoteClipId = System.Guid.Empty;
                         }
 
                         GameObject camOffset = GameObject.Find("EmoteCameraOffset");
