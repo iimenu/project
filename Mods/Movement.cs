@@ -123,9 +123,81 @@ namespace iiMenu.Mods
             }[platformShape] * (scaleWithPlayer ? GTPlayer.Instance.scale : 1f);
         }
 
+        private static readonly HashSet<Transform> platformRoots = new HashSet<Transform>();
+        private static readonly List<Collider> disabledClipColliders = new List<Collider>();
+        private static bool platformClipDisabled;
+        private static bool worldClipDisabled;
+
+        private static void RegisterPlatformRoot(GameObject platform)
+        {
+            if (platform == null)
+                return;
+            platformRoots.RemoveWhere(t => t == null);
+            platformRoots.Add(platform.transform);
+        }
+
+        private static bool IsProtectedClipCollider(Collider col)
+        {
+            if (col == null || !col.enabled || col.isTrigger)
+                return true;
+
+            Transform tr = col.transform;
+            if (platformRoots.Contains(tr.root))
+                return true;
+
+            if (GTPlayer.Instance != null && tr.IsChildOf(GTPlayer.Instance.transform))
+                return true;
+
+            if (GorillaTagger.Instance != null && tr.IsChildOf(GorillaTagger.Instance.transform))
+                return true;
+
+            if (VRRig.LocalRig != null && tr.IsChildOf(VRRig.LocalRig.transform))
+                return true;
+
+            if (menu != null && tr.IsChildOf(menu.transform))
+                return true;
+
+            return false;
+        }
+
+        private static void SyncWorldClipColliders()
+        {
+            bool shouldDisable = noclip || platformClipDisabled;
+            if (shouldDisable == worldClipDisabled)
+                return;
+
+            worldClipDisabled = shouldDisable;
+            if (shouldDisable)
+            {
+                platformRoots.RemoveWhere(t => t == null);
+                disabledClipColliders.Clear();
+                Collider[] allColliders = Object.FindObjectsByType<Collider>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                for (int i = 0; i < allColliders.Length; i++)
+                {
+                    Collider col = allColliders[i];
+                    if (IsProtectedClipCollider(col))
+                        continue;
+
+                    col.enabled = false;
+                    disabledClipColliders.Add(col);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < disabledClipColliders.Count; i++)
+                {
+                    Collider col = disabledClipColliders[i];
+                    if (col != null)
+                        col.enabled = true;
+                }
+                disabledClipColliders.Clear();
+            }
+        }
+
         public static GameObject CreatePlatform()
         {
             GameObject platform = GameObject.CreatePrimitive(GetPlatformPrimitiveType());
+            RegisterPlatformRoot(platform);
             platform.transform.localScale = GetPlatformScale();
 
             Renderer platformRenderer = platform.GetComponent<Renderer>();
@@ -226,6 +298,7 @@ namespace iiMenu.Mods
                     }
                 case false when platform != null:
                     {
+                        platformRoots.Remove(platform.transform);
                         if (Buttons.GetIndex("Platform Gravity").enabled)
                         {
                             platform.AddComponent(typeof(Rigidbody));
@@ -282,6 +355,7 @@ namespace iiMenu.Mods
                     platform.GetComponent<Renderer>().material.color = backgroundColor.GetCurrentColor();
                     platform.transform.localScale = new Vector3(0.025f, 0.3f, 0.4f) * (scaleWithPlayer ? GTPlayer.Instance.scale : 1f);
                     platform.AddComponent<GorillaSurfaceOverride>().overrideIndex = 61;
+                    RegisterPlatformRoot(platform);
                     frozonicPlatformList.Add(platform);
                 }
 
@@ -495,18 +569,6 @@ namespace iiMenu.Mods
         public static bool noclip;
         private static bool noclipHeld;
         private static bool noclipFlyHeld;
-        private static NoclipSaved noclipSaved;
-
-        [Flags]
-        private enum NoclipSaved : byte
-        {
-            None = 0,
-            Body = 1,
-            Head = 2,
-            Detect = 3
-        }
-        private static LayerMask noclipLocomotionLayers;
-        private static bool noclipLocomotionLayersSaved;
 
         private static void SetNoclip(bool noclipHeldNow, bool noclipFlyHeldNow)
         {
@@ -518,41 +580,9 @@ namespace iiMenu.Mods
                 return;
 
             noclip = shouldNoclip;
-
-            Collider body = GorillaTagger.Instance.bodyCollider;
-            Collider head = GorillaTagger.Instance.headCollider;
-            Rigidbody rb = GorillaTagger.Instance.rigidbody;
-
-            if (shouldNoclip)
-            {
-                if (!noclipLocomotionLayersSaved)
-                {
-                    noclipLocomotionLayers = GTPlayer.Instance.locomotionEnabledLayers;
-                    noclipLocomotionLayersSaved = true;
-                }
-                GTPlayer.Instance.locomotionEnabledLayers = 0;
-                noclipSaved = NoclipSaved.None;
-                if (body != null && body.enabled) noclipSaved |= NoclipSaved.Body;
-                if (head != null && head.enabled) noclipSaved |= NoclipSaved.Head;
-                if (rb != null && rb.detectCollisions) noclipSaved |= NoclipSaved.Detect;
-
-                if (body != null) body.enabled = false;
-                if (head != null) head.enabled = false;
-                if (rb != null)
-                    rb.detectCollisions = false;
-            }
-            else
-            {
-                GTPlayer.Instance.locomotionEnabledLayers = noclipLocomotionLayersSaved && noclipLocomotionLayers != 0 ? noclipLocomotionLayers : (LayerMask)NoInvisLayerMask();
-                noclipLocomotionLayersSaved = false;
-
-                if (body != null) body.enabled = noclipSaved.HasFlag(NoclipSaved.Body);
-                if (head != null) head.enabled = noclipSaved.HasFlag(NoclipSaved.Head);
-                if (rb != null)
-                    rb.detectCollisions = noclipSaved.HasFlag(NoclipSaved.Detect);
-
+            SyncWorldClipColliders();
+            if (!noclip)
                 GTPlayer.Instance.ForceRigidBodySync();
-            }
         }
 
         public static void DisableNoclip()
@@ -1854,8 +1884,58 @@ namespace iiMenu.Mods
         public static void HighGravity() =>
             GorillaTagger.Instance.rigidbody.AddForce(Vector3.down * 7.77f, ForceMode.Acceleration);
 
+        private static bool flipRigHooked;
+
+        private static void EnsureFlipRigHook()
+        {
+            if (flipRigHooked)
+                return;
+            flipRigHooked = true;
+            Patches.Menu.TorsoPatch.VRRigLateUpdate += FlipRigWithTurnParent;
+        }
+
+        public static void FlipRigWithTurnParent()
+        {
+            if (GTPlayer.Instance == null || GorillaTagger.Instance == null || GorillaTagger.Instance.headCollider == null || VRRig.LocalRig == null || !VRRig.LocalRig.enabled)
+                return;
+
+            Transform ctrl = GTPlayer.Instance.GetControllerTransform(false);
+            if (ctrl == null || ctrl.parent == null)
+                return;
+
+            Quaternion flipRot = ctrl.parent.rotation;
+            if (Quaternion.Angle(flipRot, Quaternion.identity) < 0.01f)
+                return;
+
+            VRRig rig = VRRig.LocalRig;
+            Transform headTr = GorillaTagger.Instance.headCollider.transform;
+            Vector3 headPos = headTr.position;
+            Vector3 localHeadToRig = Quaternion.Inverse(rig.transform.rotation) * (rig.transform.position - headPos);
+
+            Vector3 localHeadFwd = Quaternion.Inverse(flipRot) * headTr.forward;
+            localHeadFwd.y = 0f;
+            if (localHeadFwd.sqrMagnitude <= 0.0001f)
+            {
+                localHeadFwd = Quaternion.Inverse(flipRot) * rig.transform.forward;
+                localHeadFwd.y = 0f;
+            }
+            float localYaw = localHeadFwd.sqrMagnitude > 0.0001f ? Mathf.Atan2(localHeadFwd.x, localHeadFwd.z) * Mathf.Rad2Deg : 0f;
+
+            Quaternion targetRigRot = flipRot * Quaternion.Euler(0f, localYaw, 0f);
+            rig.transform.rotation = targetRigRot;
+            rig.transform.position = headPos + targetRigRot * localHeadToRig;
+
+            if (rig.headConstraint != null)
+                rig.headConstraint.rotation = headTr.rotation;
+
+            rig.head.MapMine(rig.scaleFactor, rig.playerOffsetTransform);
+            rig.leftHand.MapMine(rig.scaleFactor, rig.playerOffsetTransform);
+            rig.rightHand.MapMine(rig.scaleFactor, rig.playerOffsetTransform);
+        }
+
         public static void ReverseGravity()
         {
+            EnsureFlipRigHook();
             GorillaTagger.Instance.rigidbody.AddForce(Vector3.up * 19.62f, ForceMode.Acceleration);
             if (GTPlayer.Instance != null)
                 GTPlayer.Instance.GetControllerTransform(false).parent.rotation = Quaternion.Euler(180f, 0f, 0f);
@@ -1863,8 +1943,28 @@ namespace iiMenu.Mods
 
         public static void UnflipCharacter()
         {
+            if (flipRigHooked)
+            {
+                flipRigHooked = false;
+                Patches.Menu.TorsoPatch.VRRigLateUpdate -= FlipRigWithTurnParent;
+            }
+
+            walkPos = Vector3.zero;
+            walkNormal = Vector3.zero;
+
             if (GTPlayer.Instance != null)
                 GTPlayer.Instance.GetControllerTransform(false).parent.rotation = Quaternion.identity;
+
+            if (VRRig.LocalRig != null && GorillaTagger.Instance != null && GorillaTagger.Instance.headCollider != null)
+            {
+                Vector3 headFwd = GorillaTagger.Instance.headCollider.transform.forward;
+                headFwd.y = 0f;
+                float yaw = headFwd.sqrMagnitude > 0.0001f ? Mathf.Atan2(headFwd.x, headFwd.z) * Mathf.Rad2Deg : VRRig.LocalRig.transform.rotation.eulerAngles.y;
+                VRRig.LocalRig.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+                VRRig.LocalRig.head.MapMine(VRRig.LocalRig.scaleFactor, VRRig.LocalRig.playerOffsetTransform);
+                VRRig.LocalRig.leftHand.MapMine(VRRig.LocalRig.scaleFactor, VRRig.LocalRig.playerOffsetTransform);
+                VRRig.LocalRig.rightHand.MapMine(VRRig.LocalRig.scaleFactor, VRRig.LocalRig.playerOffsetTransform);
+            }
         }
 
         private static readonly List<object[]> playerPositions = new List<object[]>();
@@ -2535,6 +2635,7 @@ namespace iiMenu.Mods
 
         public static void SpiderWalk()
         {
+            EnsureFlipRigHook();
             if (GTPlayer.Instance.IsHandTouching(true) || GTPlayer.Instance.IsHandTouching(false))
             {
                 RaycastHit ray = GTPlayer.Instance.lastHitInfoHand;
@@ -3037,6 +3138,8 @@ namespace iiMenu.Mods
 
         public static void UpdateClipColliders(bool enabled)
         {
+            platformClipDisabled = !enabled;
+            SyncWorldClipColliders();
         }
 
         public static void Noclip()
