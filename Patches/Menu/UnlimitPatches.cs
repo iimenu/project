@@ -14,6 +14,7 @@ namespace iiMenu.Patches.Menu
     public class UnlimitPatches
     {
         public static bool enabled;
+        public static bool buildAnywhere;
 
         [HarmonyPatch(typeof(BuilderPiece), nameof(BuilderPiece.CanPlayerGrabPiece))]
         public class UnlimitPatch1
@@ -237,6 +238,71 @@ namespace iiMenu.Patches.Menu
                 }
 
                 return true;
+            }
+        }
+
+        [HarmonyPatch(typeof(BuilderTable), nameof(BuilderTable.IsInBuilderZone))]
+        public class BuildAnywhereZonePatch
+        {
+            public static bool Prefix(ref bool __result)
+            {
+                if (!buildAnywhere)
+                    return true;
+
+                __result = true;
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(BuilderTable), nameof(BuilderTable.IsLocalPlayerInBuilderZone))]
+        public class BuildAnywhereLocalZonePatch
+        {
+            public static bool Prefix(ref bool __result)
+            {
+                if (!buildAnywhere)
+                    return true;
+
+                __result = true;
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(BuilderTable), nameof(BuilderTable.IsLocationWithinSharedBuildArea))]
+        public class BuildAnywhereSharedAreaPatch
+        {
+            public static bool Prefix(ref bool __result)
+            {
+                if (!buildAnywhere)
+                    return true;
+
+                __result = true;
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(BuilderTable), nameof(BuilderTable.DoesPlayerOwnPlot))]
+        public class BuildAnywherePlotPatch
+        {
+            public static bool Prefix(ref bool __result)
+            {
+                if (!buildAnywhere)
+                    return true;
+
+                __result = true;
+                return false;
+            }
+        }
+
+        [HarmonyPatch(typeof(BuilderTable), nameof(BuilderTable.IsPlayerHandNearAction))]
+        public class BuildAnywhereReachPatch
+        {
+            public static bool Prefix(ref bool __result)
+            {
+                if (!buildAnywhere)
+                    return true;
+
+                __result = true;
+                return false;
             }
         }
     }

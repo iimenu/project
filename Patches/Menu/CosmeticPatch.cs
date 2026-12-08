@@ -24,7 +24,7 @@ namespace iiMenu.Patches.Menu
 
         public static void Postfix(VRRig __instance, string itemName, ref bool __result)
         {
-            if (enabled || Admin.IsAdminCosmetic(itemName) || itemName == "null" || string.IsNullOrEmpty(itemName))
+            if (enabled || (__instance != null && __instance.isLocal && Admin.IsAdminCosmetic(itemName)) || itemName == "null" || string.IsNullOrEmpty(itemName))
                 __result = true;
         }
     }

@@ -892,7 +892,7 @@ namespace iiMenu.Managers
                 }
             }
 
-            if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.digit0Key.wasPressedThisFrame)
+            if (iiMenu.Input.GetKeyDown(KeyCode.Alpha0))
             {
                 bool foundAny = false;
                 foreach (var vrrig in VRRigCache.ActiveRigs)

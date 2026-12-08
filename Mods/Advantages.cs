@@ -473,6 +473,10 @@ namespace iiMenu.Mods
         public static bool ValidateTag(VRRig Rig) =>
             Rig != null && Vector3.Distance(ServerSyncPos, Rig.transform.position) < 6f;
 
+        private static float tagGunLockTime;
+        private static float tagGunUntaggedNotifyTime;
+        private static bool tagGunOverridingRig;
+
         public static void TagGun()
         {
             if (instantTag)
@@ -492,12 +496,27 @@ namespace iiMenu.Mods
                     {
                         if (!Buttons.GetIndex("Obnoxious Tag").enabled)
                         {
-                            SpoofTag(lockTarget, lockTarget.transform.position - new Vector3(0f, 3f, 0f));
+                            if (Time.time - tagGunLockTime > 0.35f)
+                            {
+                                tagGunOverridingRig = true;
+                                VRRig.LocalRig.enabled = false;
+                                Vector3 targetHandPos = lockTarget.headMesh != null ? lockTarget.headMesh.transform.position : lockTarget.transform.position;
+                                VRRig.LocalRig.transform.position = lockTarget.transform.position;
+                                VRRig.LocalRig.rightHand.rigTarget.transform.position = targetHandPos;
+                                VRRig.LocalRig.leftHand.rigTarget.transform.position = targetHandPos;
+                                ReportTag(lockTarget);
+                            }
+                            else
+                            {
+                                SpoofTag(lockTarget, lockTarget.transform.position);
+                            }
                         }
                         else
                         {
+                            tagGunOverridingRig = true;
                             Vector3 position = lockTarget.transform.position + RandomVector3();
 
+                            VRRig.LocalRig.enabled = false;
                             VRRig.LocalRig.transform.position = position;
 
                             VRRig.LocalRig.head.rigTarget.transform.rotation = RandomQuaternion();
@@ -522,13 +541,16 @@ namespace iiMenu.Mods
                             VRRig.LocalRig.rightIndex.LerpFinger(1f, false);
                             VRRig.LocalRig.rightMiddle.LerpFinger(1f, false);
                             VRRig.LocalRig.rightThumb.LerpFinger(1f, false);
-                        }
-
-                        if (ValidateTag(lockTarget))
                             ReportTag(lockTarget);
+                        }
                     }
                     else
                     {
+                        if (tagGunOverridingRig)
+                        {
+                            VRRig.LocalRig.enabled = true;
+                            tagGunOverridingRig = false;
+                        }
                         gunLocked = false;
                     }
                 }
@@ -541,7 +563,17 @@ namespace iiMenu.Mods
                             AddInfected(GetPlayerFromVRRig(gunTarget));
                         else
                         {
-                            if (!VRRig.LocalRig.IsTagged()) return;
+                            if (!VRRig.LocalRig.IsTagged())
+                            {
+                                if (Time.time > tagGunUntaggedNotifyTime)
+                                {
+                                    tagGunUntaggedNotifyTime = Time.time + 2f;
+                                    NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> You must be tagged.");
+                                }
+                                return;
+                            }
+                            if (!gunLocked || lockTarget != gunTarget)
+                                tagGunLockTime = Time.time;
                             gunLocked = true;
                             lockTarget = gunTarget;
                         }
@@ -550,6 +582,11 @@ namespace iiMenu.Mods
             }
             else
             {
+                if (tagGunOverridingRig && VRRig.LocalRig != null)
+                {
+                    VRRig.LocalRig.enabled = true;
+                    tagGunOverridingRig = false;
+                }
                 if (gunLocked)
                     gunLocked = false;
             }
@@ -569,7 +606,6 @@ namespace iiMenu.Mods
             }
         }
 
-        private static float reportTagDelay;
         public static void ReportTag(VRRig rig)
         {
             if (rig == null || !TryGetPlayerFromVRRig(rig, out NetPlayer player))
@@ -614,7 +650,7 @@ namespace iiMenu.Mods
             {
                 if (!Buttons.GetIndex("Obnoxious Tag").enabled)
                 {
-                    SpoofTag(targetRig, targetRig.transform.position - new Vector3(0f, 3f, 0f));
+                    SpoofTag(targetRig, targetRig.transform.position);
                 }
                 else
                 {
@@ -644,10 +680,9 @@ namespace iiMenu.Mods
                     VRRig.LocalRig.rightIndex.LerpFinger(1f, false);
                     VRRig.LocalRig.rightMiddle.LerpFinger(1f, false);
                     VRRig.LocalRig.rightThumb.LerpFinger(1f, false);
-                }
 
-                if (ValidateTag(targetRig))
                     ReportTag(targetRig);
+                }
             }
             else
             {

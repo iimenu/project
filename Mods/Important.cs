@@ -164,7 +164,7 @@ namespace iiMenu.Mods
             if (micModeIndex == 0) return;
             if (GorillaTagger.Instance == null || GorillaTagger.Instance.myRecorder == null || ControllerInputPoller.instance == null) return;
 
-            bool pressingButton = ControllerInputPoller.instance.leftControllerPrimaryButton || ControllerInputPoller.instance.leftControllerSecondaryButton || ControllerInputPoller.instance.rightControllerPrimaryButton || ControllerInputPoller.instance.rightControllerSecondaryButton || (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.vKey.isPressed);
+            bool pressingButton = ControllerInputPoller.instance.leftControllerPrimaryButton || ControllerInputPoller.instance.leftControllerSecondaryButton || ControllerInputPoller.instance.rightControllerPrimaryButton || ControllerInputPoller.instance.rightControllerSecondaryButton || Input.GetKey(KeyCode.V);
             bool targetState = GorillaTagger.Instance.myRecorder.TransmitEnabled;
 
             if (micModeIndex == 1)
@@ -938,7 +938,6 @@ exit";
         
         public static void EnsureIntegrationProgram() { iiMenu.Managers.SmtcReader.Begin(); }
         public static System.Collections.IEnumerator UpdateDataCoroutinePublic(float delay = 0f) { yield break; }
-        public static void DownloadQuickSong() {}
 
         private static byte[] lastArtBytes;
         private static UnityEngine.Texture2D _icon = new UnityEngine.Texture2D(2, 2);
@@ -995,12 +994,10 @@ exit";
             SendKey(VirtualKeyCodes.NEXT_TRACK);
         }
 
-        private static float updateDataDelay;
         public static float musicPlayerDataDelay;
         private static float inputDelay;
 
         private static GameObject mediaIcon;
-        private static Material mediaIconMaterial;
 
         private static TextMeshPro mediaText;
 
@@ -1189,9 +1186,9 @@ exit";
                     return;
 
                 float FOV = 90f;
-                if (Keyboard.current.cKey.isPressed)
+                if (Input.GetKey(KeyCode.C))
                 {
-                    Vector2 scroll = Mouse.current.scroll.ReadValue();
+                    Vector2 scroll = Mouse.current != null ? Mouse.current.scroll.ReadValue() : Vector2.zero;
                     zoomFOV += -scroll.y * 5f;
                     zoomFOV = Mathf.Clamp(zoomFOV, 10f, 90f);
                     TPC.fieldOfView = Mathf.Lerp(TPC.fieldOfView, zoomFOV, 0.1f);
@@ -1202,7 +1199,7 @@ exit";
                     TPC.fieldOfView = Mathf.Lerp(TPC.fieldOfView, FOV, 0.1f);
                 }
                 TPC.gameObject.transform.Find("CM vcam1").GetComponent<CinemachineVirtualCamera>().enabled = false;
-                TPC.gameObject.transform.position = Keyboard.current.cKey.isPressed ? Vector3.Lerp(TPC.transform.position, GorillaTagger.Instance.headCollider.transform.position, 0.1f) : GorillaTagger.Instance.headCollider.transform.position;
+                TPC.gameObject.transform.position = Input.GetKey(KeyCode.C) ? Vector3.Lerp(TPC.transform.position, GorillaTagger.Instance.headCollider.transform.position, 0.1f) : GorillaTagger.Instance.headCollider.transform.position;
                 TPC.gameObject.transform.rotation = Quaternion.Lerp(TPC.transform.rotation, GorillaTagger.Instance.headCollider.transform.rotation, 0.075f);
             }
         }
@@ -1416,23 +1413,27 @@ exit";
         [DllImport("user32.dll")]
         static extern short GetAsyncKeyState(int vKey);
         private static bool wasDown;
-        private static bool mouseUnlocked;
+        internal static bool mouseUnlocked;
 
         public static void PCButtonClick()
         {
-            if (Keyboard.current != null && Keyboard.current.shiftKey.wasPressedThisFrame)
-            {
+            if (Input.GetKeyDown(KeyCode.RightShift))
                 mouseUnlocked = !mouseUnlocked;
-            }
 
-            Cursor.lockState = mouseUnlocked ? CursorLockMode.None : CursorLockMode.Locked;
-            Cursor.visible = mouseUnlocked;
+            if (!iiMenu.Menu.Main.MenuWantsCursor)
+            {
+                CursorLockMode desiredLock = mouseUnlocked ? CursorLockMode.None : CursorLockMode.Locked;
+                if (Cursor.lockState != desiredLock)
+                    Cursor.lockState = desiredLock;
+                if (Cursor.visible != mouseUnlocked)
+                    Cursor.visible = mouseUnlocked;
+            }
 
             bool isDown = (GetAsyncKeyState(0x01) & 0x8000) != 0;
             bool clicked = isDown && !wasDown;
             wasDown = isDown;
 
-            if (!clicked || Mouse.current == null || GunPointer != null) return;
+            if (!clicked || GunPointer != null) return;
             
             Camera cam = null;
             foreach (Camera c in Camera.allCameras)
@@ -1441,7 +1442,7 @@ exit";
             cam = cam ?? iiMenu.Menu.Main.MainCam ?? (Camera.allCamerasCount > 0 ? Camera.allCameras[0] : null);
             if (cam == null) return;
 
-            Ray ray = cam.ScreenPointToRay(Mouse.current.position.ReadValue());
+            Ray ray = cam.ScreenPointToRay(Input.mousePosition);
             ray.origin += ray.direction * 0.1f;
 
             RaycastHit[] hits = Physics.RaycastAll(ray, 1000f, Physics.AllLayers, QueryTriggerInteraction.Collide);
@@ -1540,26 +1541,32 @@ exit";
 
         public static void PCControllerEmulation()
         {
-            ControllerInputPoller.instance.rightControllerPrimaryButton |= Input.GetKey(KeyCode.E);
-            ControllerInputPoller.instance.rightControllerSecondaryButton |= Input.GetKey(KeyCode.R);
+            KeyCode rightPrim = Settings.pcBindings[Settings.ControllerBinding.RightPrimaryButton];
+            KeyCode rightSec = Settings.pcBindings[Settings.ControllerBinding.RightSecondaryButton];
+            KeyCode leftPrim = Settings.pcBindings[Settings.ControllerBinding.LeftPrimaryButton];
+            KeyCode leftSec = Settings.pcBindings[Settings.ControllerBinding.LeftSecondaryButton];
+            KeyCode lGrip = Settings.pcBindings[Settings.ControllerBinding.LeftGrip];
+            KeyCode rGrip = Settings.pcBindings[Settings.ControllerBinding.RightGrip];
+            KeyCode lTrig = Settings.pcBindings[Settings.ControllerBinding.LeftTrigger];
+            KeyCode rTrig = Settings.pcBindings[Settings.ControllerBinding.RightTrigger];
 
-            ControllerInputPoller.instance.leftControllerPrimaryButton |= Input.GetKey(KeyCode.F);
-            ControllerInputPoller.instance.leftControllerSecondaryButton |= Input.GetKey(KeyCode.G);
+            ControllerInputPoller.instance.rightControllerPrimaryButton |= Input.GetKey(rightPrim);
+            ControllerInputPoller.instance.rightControllerSecondaryButton |= Input.GetKey(rightSec);
 
-            ControllerInputPoller.instance.leftGrab |= Input.GetKey(KeyCode.LeftBracket);
-            ControllerInputPoller.instance.leftControllerGripFloat += Input.GetKey(KeyCode.LeftBracket) ? 1f : 0f;
+            ControllerInputPoller.instance.leftControllerPrimaryButton |= Input.GetKey(leftPrim);
+            ControllerInputPoller.instance.leftControllerSecondaryButton |= Input.GetKey(leftSec);
 
-            ControllerInputPoller.instance.rightGrab |= Input.GetKey(KeyCode.RightBracket);
-            ControllerInputPoller.instance.rightControllerGripFloat += Input.GetKey(KeyCode.RightBracket) ? 1f : 0f;
+            ControllerInputPoller.instance.leftGrab |= Input.GetKey(lGrip);
+            ControllerInputPoller.instance.leftControllerGripFloat += Input.GetKey(lGrip) ? 1f : 0f;
 
-            ControllerInputPoller.instance.rightControllerTriggerButton |= Input.GetKey(KeyCode.Equals);
-            ControllerInputPoller.instance.rightControllerIndexFloat += Input.GetKey(KeyCode.Equals) ? 1f : 0f;
+            ControllerInputPoller.instance.rightGrab |= Input.GetKey(rGrip);
+            ControllerInputPoller.instance.rightControllerGripFloat += Input.GetKey(rGrip) ? 1f : 0f;
 
-            ControllerInputPoller.instance.leftControllerTriggerButton |= Input.GetKey(KeyCode.Minus);
-            ControllerInputPoller.instance.leftControllerIndexFloat += Input.GetKey(KeyCode.Minus) ? 1f : 0f;
+            ControllerInputPoller.instance.rightControllerTriggerButton |= Input.GetKey(rTrig);
+            ControllerInputPoller.instance.rightControllerIndexFloat += Input.GetKey(rTrig) ? 1f : 0f;
 
-            ControllerInputPoller.instance.rightControllerTriggerButton |= Input.GetKey(KeyCode.Equals);
-            ControllerInputPoller.instance.rightControllerIndexFloat += Input.GetKey(KeyCode.Equals) ? 1f : 0f;
+            ControllerInputPoller.instance.leftControllerTriggerButton |= Input.GetKey(lTrig);
+            ControllerInputPoller.instance.leftControllerIndexFloat += Input.GetKey(lTrig) ? 1f : 0f;
         }
 
         public static void ConnectToRegion(string region)

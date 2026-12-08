@@ -123,35 +123,23 @@ namespace iiMenu
 
         public static bool GetKey(KeyCode keyCode)
         {
-            if (Keyboard.current != null)
-            {
-                Key key = ToKey(keyCode);
-                if (key != Key.None)
-                    return Keyboard.current[key].isPressed;
-            }
-            try { return UnityEngine.Input.GetKey(keyCode); } catch { return false; }
+            if (Keyboard.current == null) return false;
+            Key key = ToKey(keyCode);
+            return key != Key.None && Keyboard.current[key].isPressed;
         }
 
         public static bool GetKeyDown(KeyCode keyCode)
         {
-            if (Keyboard.current != null)
-            {
-                Key key = ToKey(keyCode);
-                if (key != Key.None)
-                    return Keyboard.current[key].wasPressedThisFrame;
-            }
-            try { return UnityEngine.Input.GetKeyDown(keyCode); } catch { return false; }
+            if (Keyboard.current == null) return false;
+            Key key = ToKey(keyCode);
+            return key != Key.None && Keyboard.current[key].wasPressedThisFrame;
         }
 
         public static bool GetKeyUp(KeyCode keyCode)
         {
-            if (Keyboard.current != null)
-            {
-                Key key = ToKey(keyCode);
-                if (key != Key.None)
-                    return Keyboard.current[key].wasReleasedThisFrame;
-            }
-            try { return UnityEngine.Input.GetKeyUp(keyCode); } catch { return false; }
+            if (Keyboard.current == null) return false;
+            Key key = ToKey(keyCode);
+            return key != Key.None && Keyboard.current[key].wasReleasedThisFrame;
         }
 
         public static bool GetKey(Key key) => Keyboard.current != null && key != Key.None && Keyboard.current[key].isPressed;
@@ -187,59 +175,42 @@ namespace iiMenu
 
         public static bool GetMouseButton(int button)
         {
-            if (Mouse.current != null)
-            {
-                if (button == 0) return Mouse.current.leftButton.isPressed;
-                if (button == 1) return Mouse.current.rightButton.isPressed;
-                if (button == 2) return Mouse.current.middleButton.isPressed;
-            }
-            try { return UnityEngine.Input.GetMouseButton(button); } catch { return false; }
+            if (Mouse.current == null) return false;
+            if (button == 0) return Mouse.current.leftButton.isPressed;
+            if (button == 1) return Mouse.current.rightButton.isPressed;
+            if (button == 2) return Mouse.current.middleButton.isPressed;
+            return false;
         }
 
         public static bool GetMouseButtonDown(int button)
         {
-            if (Mouse.current != null)
-            {
-                if (button == 0) return Mouse.current.leftButton.wasPressedThisFrame;
-                if (button == 1) return Mouse.current.rightButton.wasPressedThisFrame;
-                if (button == 2) return Mouse.current.middleButton.wasPressedThisFrame;
-            }
-            try { return UnityEngine.Input.GetMouseButtonDown(button); } catch { return false; }
+            if (Mouse.current == null) return false;
+            if (button == 0) return Mouse.current.leftButton.wasPressedThisFrame;
+            if (button == 1) return Mouse.current.rightButton.wasPressedThisFrame;
+            if (button == 2) return Mouse.current.middleButton.wasPressedThisFrame;
+            return false;
         }
 
         public static bool GetMouseButtonUp(int button)
         {
-            if (Mouse.current != null)
-            {
-                if (button == 0) return Mouse.current.leftButton.wasReleasedThisFrame;
-                if (button == 1) return Mouse.current.rightButton.wasReleasedThisFrame;
-                if (button == 2) return Mouse.current.middleButton.wasReleasedThisFrame;
-            }
-            try { return UnityEngine.Input.GetMouseButtonUp(button); } catch { return false; }
+            if (Mouse.current == null) return false;
+            if (button == 0) return Mouse.current.leftButton.wasReleasedThisFrame;
+            if (button == 1) return Mouse.current.rightButton.wasReleasedThisFrame;
+            if (button == 2) return Mouse.current.middleButton.wasReleasedThisFrame;
+            return false;
         }
 
         public static Vector3 mousePosition
         {
             get
             {
-                if (Mouse.current != null)
-                {
-                    Vector2 pos = Mouse.current.position.ReadValue();
-                    return new Vector3(pos.x, pos.y, 0f);
-                }
-                try { return UnityEngine.Input.mousePosition; } catch { return Vector3.zero; }
+                if (Mouse.current == null) return Vector3.zero;
+                Vector2 pos = Mouse.current.position.ReadValue();
+                return new Vector3(pos.x, pos.y, 0f);
             }
         }
 
-        public static Vector2 mouseScrollDelta
-        {
-            get
-            {
-                if (Mouse.current != null)
-                    return Mouse.current.scroll.ReadValue();
-                try { return UnityEngine.Input.mouseScrollDelta; } catch { return Vector2.zero; }
-            }
-        }
+        public static Vector2 mouseScrollDelta => Mouse.current != null ? Mouse.current.scroll.ReadValue() : Vector2.zero;
     }
 }
 

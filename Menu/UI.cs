@@ -45,6 +45,10 @@ namespace iiMenu.Menu
             if (File.Exists(hideGUIPath))
                 isOpen = false;
 
+            ButtonInfo disableGuiButton = Buttons.GetIndex("Disable GUI");
+            if (disableGuiButton != null)
+                disableGuiButton.enabled = !isOpen;
+
             uiPrefab = LoadObject<GameObject>("UI");
 
             Transform canvas = uiPrefab.transform.Find("Canvas");
@@ -316,7 +320,16 @@ namespace iiMenu.Menu
         private static void WatchControlField(TMP_InputField field, bool numeric)
         {
             if (numeric)
+            {
                 numericControlFields.Add(field);
+                field.characterLimit = 3;
+                field.contentType = TMP_InputField.ContentType.IntegerNumber;
+                field.onValueChanged.AddListener(v =>
+                {
+                    if (v.Length > 0 && int.TryParse(v, out int number) && number > 255)
+                        field.text = "255";
+                });
+            }
 
             field.onSelect.AddListener(_ => focusedControlField = field);
             field.onDeselect.AddListener(_ =>
@@ -526,7 +539,7 @@ namespace iiMenu.Menu
         {
             TMP_InputField field = focusedControlField;
 
-            if (field == null || inTextInput || Instance == null || !Instance.isOpen)
+            if (field == null || field.isFocused || inTextInput || Instance == null || !Instance.isOpen)
                 return;
 
             Keyboard keyboard = Keyboard.current;
@@ -708,7 +721,19 @@ namespace iiMenu.Menu
 
         private static readonly List<RaycastResult> controlHits = new List<RaycastResult>();
         private static readonly List<TextMeshProUGUI> debugTextObjects = new List<TextMeshProUGUI>();
+        private static readonly List<string> enabledModsBuffer = new List<string>();
+        private static readonly List<string> sortedModsCache = new List<string>();
+        private static readonly System.Text.StringBuilder modListBuilder = new System.Text.StringBuilder();
 
+        private Image debugBackground;
+        private TextMeshProUGUI debugTitle;
+        private Transform debugLinesTransform;
+        private bool debugTextsDirty = true;
+        private TMP_FontAsset lastUiFont;
+        private FontStyles lastUiFontStyle;
+        private bool wasRockWatermark;
+        private string lastArraylistKey = string.Empty;
+        private ButtonInfo swapGuiColorsButton;
 
         private Image controlBackground;
         private List<TextMeshProUGUI> textObjects;
@@ -718,6 +743,37 @@ namespace iiMenu.Menu
         private float legacyPanelCheckTime;
 
         private static readonly string serverLinkNoHttps = serverLink.Replace("https://", "");
+
+        private void RebuildDebugTextCache()
+        {
+            debugTextsDirty = false;
+            debugTextObjects.Clear();
+            if (debugUI == null)
+                return;
+
+            if (debugBackground == null)
+                debugBackground = debugUI.GetComponent<Image>();
+
+            if (debugTitle == null)
+                debugTitle = debugUI.transform.Find("Title")?.GetComponent<TextMeshProUGUI>();
+
+            if (debugTitle != null)
+                debugTextObjects.Add(debugTitle);
+
+            TMP_Text textComp = debugUI.transform.Find("TextInput/Text Area/Text")?.GetComponent<TMP_Text>();
+            if (textComp is TextMeshProUGUI textTmp)
+                debugTextObjects.Add(textTmp);
+
+            TMP_Text placeholderComp = debugUI.transform.Find("TextInput/Text Area/Placeholder")?.GetComponent<TMP_Text>();
+            if (placeholderComp is TextMeshProUGUI placeholderTmp)
+                debugTextObjects.Add(placeholderTmp);
+
+            if (debugLinesTransform == null)
+                debugLinesTransform = debugUI.transform.Find("Lines");
+
+            if (debugLinesTransform != null)
+                debugTextObjects.AddRange(debugLinesTransform.GetComponentsInChildren<TextMeshProUGUI>());
+        }
 
         private void Update()
         {
@@ -738,12 +794,14 @@ namespace iiMenu.Menu
 
             if (isOpen)
             {
-                uiPrefab.SetActive(true);
+                if (!uiPrefab.activeSelf)
+                    uiPrefab.SetActive(true);
 
                 if (Input.GetKeyDown(KeyCode.BackQuote))
                     ToggleDebug();
 
-                Color guiColor = Buttons.GetIndex("Swap GUI Colors").enabled
+                swapGuiColorsButton ??= Buttons.GetIndex("Swap GUI Colors");
+                Color guiColor = swapGuiColorsButton != null && swapGuiColorsButton.enabled
                     ? textColors[1].GetCurrentColor()
                     : backgroundColor.GetCurrentColor();
 
@@ -752,61 +810,94 @@ namespace iiMenu.Menu
                 if (arraylist.color != guiColor) arraylist.color = guiColor;
                 if (watermark.color != guiColor) watermark.color = guiColor;
 
-                versionLabel.SafeSetFont(activeFont);
-                roomStatus.SafeSetFont(activeFont);
-                arraylist.SafeSetFont(activeFont);
+                bool fontChanged = activeFont != lastUiFont || activeFontStyle != lastUiFontStyle;
+                if (fontChanged)
+                {
+                    lastUiFont = activeFont;
+                    lastUiFontStyle = activeFontStyle;
 
-                versionLabel.SafeSetFontStyle(activeFontStyle);
-                roomStatus.SafeSetFontStyle(activeFontStyle);
-                arraylist.SafeSetFontStyle(activeFontStyle);
+                    versionLabel.SafeSetFont(activeFont);
+                    roomStatus.SafeSetFont(activeFont);
+                    arraylist.SafeSetFont(activeFont);
+
+                    versionLabel.SafeSetFontStyle(activeFontStyle);
+                    roomStatus.SafeSetFontStyle(activeFontStyle);
+                    arraylist.SafeSetFontStyle(activeFontStyle);
+                }
 
                 Color controlColor = backgroundColor.GetCurrentColor();
                 if (controlBackground.color != controlColor) controlBackground.color = controlColor;
 
                 Color textColor = textColors[1].GetCurrentColor();
-                foreach (var textObject in textObjects)
+                for (int i = 0; i < textObjects.Count; i++)
                 {
+                    TextMeshProUGUI textObject = textObjects[i];
+                    if (textObject == null)
+                        continue;
+
                     if (textObject.color != textColor) textObject.color = textColor;
-                    textObject.SafeSetFont(activeFont);
-                    textObject.SafeSetFontStyle(activeFontStyle);
+                    if (fontChanged)
+                    {
+                        textObject.SafeSetFont(activeFont);
+                        textObject.SafeSetFontStyle(activeFontStyle);
+                    }
+                }
+
+                if (rockWatermark)
+                {
+                    wasRockWatermark = true;
+                    watermark.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Sin(Time.time * 2f) * 10f);
+                }
+                else if (wasRockWatermark)
+                {
+                    wasRockWatermark = false;
+                    watermark.transform.rotation = Quaternion.identity;
                 }
 
                 Color imageColor = buttonColors[0].GetCurrentColor();
-                foreach (var imageObject in imageObjects)
-                    if (imageObject.color != imageColor) imageObject.color = imageColor;
+                for (int i = 0; i < imageObjects.Count; i++)
+                    if (imageObjects[i].color != imageColor) imageObjects[i].color = imageColor;
 
-                watermark.transform.rotation = Quaternion.Euler(0f, 0f, rockWatermark ? Mathf.Sin(Time.time * 2f) * 10f : 0f);
+                if (debugUI != null && debugUI.activeSelf)
+                {
+                    bool rebuiltDebug = false;
+                    if (debugTextsDirty || debugBackground == null)
+                    {
+                        RebuildDebugTextCache();
+                        rebuiltDebug = true;
+                    }
+
+                    if (debugBackground != null && debugBackground.color != controlColor) debugBackground.color = controlColor;
+
+                    for (int i = 0; i < debugTextObjects.Count; i++)
+                    {
+                        TextMeshProUGUI textObject = debugTextObjects[i];
+                        if (textObject == null)
+                            continue;
+
+                        if (textObject.color != textColor) textObject.color = textColor;
+                        if (fontChanged || rebuiltDebug)
+                        {
+                            textObject.SafeSetFont(activeFont);
+                            textObject.SafeSetFontStyle(activeFontStyle);
+                        }
+                    }
+
+                    if (debugTitle != null)
+                    {
+                        Color debugTitleColor = textColors[0].GetCurrentColor();
+                        if (debugTitle.color != debugTitleColor) debugTitle.color = debugTitleColor;
+                    }
+                }
+
+                if (!(Time.time > uiUpdateDelay)) return;
+
                 versionLabel.SafeSetText(FollowMenuSettings("Build") + " " + PluginInfo.Version + "\n" +
                                     serverLinkNoHttps);
 
                 roomStatus.SafeSetText(FollowMenuSettings(!PhotonNetwork.InRoom ? "Not connected to room" : "Connected to room ") +
                    (PhotonNetwork.InRoom ? PhotonNetwork.CurrentRoom.Name : ""));
 
-                if (debugUI != null && debugUI.activeSelf)
-                {
-                    Image debugBackground = debugUI.GetComponent<Image>();
-                    if (debugBackground.color != controlColor) debugBackground.color = controlColor;
-
-                    debugTextObjects.Clear();
-                    debugTextObjects.Add(debugUI.transform.Find("Title").GetComponent<TextMeshProUGUI>());
-                    debugTextObjects.Add(debugUI.transform.Find("TextInput/Text Area/Text").GetComponent<TextMeshProUGUI>());
-                    debugTextObjects.Add(debugUI.transform.Find("TextInput/Text Area/Placeholder").GetComponent<TextMeshProUGUI>());
-
-                    debugTextObjects.AddRange(debugUI.transform.Find("Lines").GetComponentsInChildren<TextMeshProUGUI>());
-
-                    foreach (var textObject in debugTextObjects)
-                    {
-                        if (textObject.color != textColor) textObject.color = textColor;
-                        textObject.SafeSetFont(activeFont);
-                        textObject.SafeSetFontStyle(activeFontStyle);
-                    }
-
-                    TextMeshProUGUI debugTitle = debugUI.transform.Find("Title").GetComponent<TextMeshProUGUI>();
-                    Color debugTitleColor = textColors[0].GetCurrentColor();
-                    if (debugTitle.color != debugTitleColor) debugTitle.color = debugTitleColor;
-                }
-
-                if (!(Time.time > uiUpdateDelay)) return;
                 Texture2D watermarkTexture = customWatermark ?? watermarkImage;
 
                 if (watermark.sprite == null || watermark.sprite.texture == null || watermark.sprite.texture != watermarkTexture)
@@ -848,56 +939,76 @@ namespace iiMenu.Menu
 
                 uiUpdateDelay = Time.time + (advancedArraylist ? 0.1f : 0.5f);
 
-                List<string> enabledMods = new List<string>();
+                enabledModsBuffer.Clear();
+                modListBuilder.Clear();
                 int categoryIndex = 0;
 
                 foreach (ButtonInfo[] buttonList in Buttons.buttons)
                 {
+                    bool isSettingsCat = categoryIndex >= Buttons.categoryNames.Length || Buttons.categoryNames[categoryIndex].Contains("Settings");
+                    if ((hideSettings && isSettingsCat) || (onlyModsArraylist && !Buttons.IsModCategory(categoryIndex)))
+                    {
+                        categoryIndex++;
+                        continue;
+                    }
+
                     foreach (ButtonInfo button in buttonList)
                     {
                         try
                         {
-                            if (!button.enabled || button.hideFromArraylist || (hideSettings && (categoryIndex >= Buttons.categoryNames.Length ||
-                                                                     Buttons.categoryNames[categoryIndex]
-                                                                         .Contains("Settings"))) ||
-                                (onlyModsArraylist && categoryIndex < Buttons.categoryNames.Length &&
-                                 Buttons.categoryNames[categoryIndex].Contains("Settings"))) continue;
+                            if (!button.enabled || button.hideFromArraylist)
+                                continue;
+
                             string buttonText = button.overlapText ?? button.buttonText;
 
                             if (inputTextColor != "green")
                                 buttonText = buttonText.Replace(" <color=grey>[</color><color=green>", " <color=grey>[</color><color=" + inputTextColor + ">");
 
                             buttonText = FixTMProTags(buttonText);
-
                             buttonText = FollowMenuSettings(buttonText);
-                            enabledMods.Add(buttonText);
+                            enabledModsBuffer.Add(buttonText);
+                            modListBuilder.Append(buttonText).Append('|');
                         }
                         catch { }
                     }
                     categoryIndex++;
                 }
 
-                string[] sortedMods = enabledMods
-                    .OrderByDescending(s => arraylist.GetPreferredValues(NoRichtextTags(s)).x)
-                    .ToArray();
-
-                System.Text.StringBuilder modListText = new System.Text.StringBuilder();
-                for (int i = 0; i < sortedMods.Length; i++)
+                string arraylistKey = modListBuilder.ToString();
+                if (arraylistKey != lastArraylistKey || fontChanged)
                 {
-                    if (advancedArraylist)
-                        modListText.Append((flipArraylist ?
-                            /* Flipped */ $"<mark=#{ColorToHex(backgroundColor.GetCurrentColor(i * -0.1f))}C0> {sortedMods[i]} </mark><mark=#{ColorToHex(buttonColors[1].GetCurrentColor(i * -0.1f))}> </mark>" :
-                            /* Normal  */ $"<mark=#{ColorToHex(buttonColors[1].GetCurrentColor(i * -0.1f))}> </mark><mark=#{ColorToHex(backgroundColor.GetCurrentColor(i * -0.1f))}C0> {sortedMods[i]} </mark>") + "\n");
-                    else
-                        modListText.Append(sortedMods[i]).Append("\n");
+                    lastArraylistKey = arraylistKey;
+                    sortedModsCache.Clear();
+                    sortedModsCache.AddRange(enabledModsBuffer.OrderByDescending(s => arraylist.GetPreferredValues(NoRichtextTags(s)).x));
                 }
 
-                arraylist.SafeSetText(modListText.ToString());
-            } else
+                modListBuilder.Clear();
+                for (int i = 0; i < sortedModsCache.Count; i++)
+                {
+                    if (advancedArraylist)
+                        modListBuilder.Append(flipArraylist ?
+                            $"<mark=#{ColorToHex(backgroundColor.GetCurrentColor(i * -0.1f))}C0> {sortedModsCache[i]} </mark><mark=#{ColorToHex(buttonColors[1].GetCurrentColor(i * -0.1f))}> </mark>" :
+                            $"<mark=#{ColorToHex(buttonColors[1].GetCurrentColor(i * -0.1f))}> </mark><mark=#{ColorToHex(backgroundColor.GetCurrentColor(i * -0.1f))}C0> {sortedModsCache[i]} </mark>").Append('\n');
+                    else
+                        modListBuilder.Append(sortedModsCache[i]).Append('\n');
+                }
+
+                arraylist.SafeSetText(modListBuilder.ToString());
+            } else if (uiPrefab.activeSelf)
                 uiPrefab.SetActive(false);
         }
 
         private readonly string hideGUIPath = $"{PluginInfo.BaseDirectory}/iiMenu_HideGUI.txt";
+
+        public static bool IsGUIOpen() =>
+            Instance != null ? Instance.isOpen : !File.Exists($"{PluginInfo.BaseDirectory}/iiMenu_HideGUI.txt");
+
+        public static void SetGUIOpen(bool open)
+        {
+            if (Instance != null && Instance.isOpen != open)
+                Instance.ToggleGUI();
+        }
+
         private void ToggleGUI()
         {
             isOpen = !isOpen;
@@ -911,6 +1022,10 @@ namespace iiMenu.Menu
                 if (!File.Exists(hideGUIPath))
                     File.WriteAllText(hideGUIPath, "Text file generated with ii Reborn");
             }
+
+            ButtonInfo disableGuiButton = Buttons.GetIndex("Disable GUI");
+            if (disableGuiButton != null)
+                disableGuiButton.enabled = !isOpen;
 
             GameObject closeMessage = uiPrefab.transform.Find("Canvas")?.Find("HideMessage")?.gameObject;
             closeMessage?.SetActive(false);
@@ -935,12 +1050,15 @@ namespace iiMenu.Menu
             if (debugUI != null && !debugUI.activeSelf)
                 return;
 
-            GameObject line = Instantiate(templateLine, debugUI.transform.Find("Lines"), false);
+            Transform linesTr = debugLinesTransform ?? debugUI.transform.Find("Lines");
+            GameObject line = Instantiate(templateLine, linesTr, false);
             line.SetActive(true);
             line.GetComponent<TextMeshProUGUI>().text = text;
 
-            if (debugUI.transform.Find("Lines").childCount > 14)
-                Destroy(debugUI.transform.Find("Lines").GetChild(1));
+            if (linesTr.childCount > 14)
+                Destroy(linesTr.GetChild(1).gameObject);
+
+            debugTextsDirty = true;
         }
 
         public void HandleDebugCommand(string command)

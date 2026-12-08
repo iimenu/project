@@ -43,6 +43,7 @@ using System.Reflection;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Windows.Speech;
+using Input = iiMenu.Input;
 using static iiMenu.Menu.Main;
 using static iiMenu.Utilities.AssetUtilities;
 using static iiMenu.Utilities.GameModeUtilities;
@@ -842,18 +843,14 @@ namespace iiMenu.Mods
             Vector2 lookInput = rightJoystick;
             float altitude = 0f;
 
-            if (UnityEngine.InputSystem.Keyboard.current != null)
-            {
-                var kb = UnityEngine.InputSystem.Keyboard.current;
-                if (kb.wKey.isPressed) moveInput.y += 1f;
-                if (kb.sKey.isPressed) moveInput.y -= 1f;
-                if (kb.dKey.isPressed) moveInput.x += 1f;
-                if (kb.aKey.isPressed) moveInput.x -= 1f;
-                if (kb.eKey.isPressed) lookInput.x += 1f;
-                if (kb.qKey.isPressed) lookInput.x -= 1f;
-                if (kb.spaceKey.isPressed) altitude += 1f;
-                if (kb.leftCtrlKey.isPressed) altitude -= 1f;
-            }
+            if (Input.GetKey(KeyCode.W)) moveInput.y += 1f;
+            if (Input.GetKey(KeyCode.S)) moveInput.y -= 1f;
+            if (Input.GetKey(KeyCode.D)) moveInput.x += 1f;
+            if (Input.GetKey(KeyCode.A)) moveInput.x -= 1f;
+            if (Input.GetKey(KeyCode.E)) lookInput.x += 1f;
+            if (Input.GetKey(KeyCode.Q)) lookInput.x -= 1f;
+            if (Input.GetKey(KeyCode.Space)) altitude += 1f;
+            if (Input.GetKey(KeyCode.LeftControl)) altitude -= 1f;
 
             altitude += lookInput.y;
             droneYaw += lookInput.x * 90f * Time.unscaledDeltaTime;
@@ -3437,6 +3434,95 @@ namespace iiMenu.Mods
             }
         }
         
+        private static float buildGunDelay;
+        private static readonly List<GameObject> builtBlocks = new List<GameObject>();
+        private static Material[] buildBlockMaterials;
+        private static readonly Vector3[] buildBlockSizes =
+        {
+            new Vector3(0.55f, 0.55f, 0.55f),
+            new Vector3(1.1f, 0.25f, 0.55f),
+            new Vector3(1.25f, 0.18f, 1.25f),
+            new Vector3(1.2f, 1.0f, 0.25f),
+            new Vector3(0.38f, 1.25f, 0.38f),
+            new Vector3(1.5f, 0.28f, 0.28f),
+            new Vector3(0.9f, 0.9f, 0.9f),
+            new Vector3(0.85f, 0.42f, 0.55f)
+        };
+        private static readonly Color[] buildBlockColors =
+        {
+            new Color(0.92f, 0.28f, 0.28f),
+            new Color(0.95f, 0.58f, 0.18f),
+            new Color(0.95f, 0.85f, 0.22f),
+            new Color(0.28f, 0.82f, 0.42f),
+            new Color(0.22f, 0.78f, 0.92f),
+            new Color(0.32f, 0.48f, 0.95f),
+            new Color(0.68f, 0.36f, 0.92f),
+            new Color(0.92f, 0.38f, 0.72f),
+            new Color(0.86f, 0.88f, 0.92f),
+            new Color(0.26f, 0.28f, 0.34f)
+        };
+
+        private static Material GetRandomBuildBlockMaterial()
+        {
+            if (buildBlockMaterials == null)
+            {
+                Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                buildBlockMaterials = new Material[buildBlockColors.Length];
+                for (int i = 0; i < buildBlockColors.Length; i++)
+                {
+                    Material mat = new Material(shader);
+                    mat.color = buildBlockColors[i];
+                    if (mat.HasProperty("_BaseColor"))
+                        mat.SetColor("_BaseColor", buildBlockColors[i]);
+                    buildBlockMaterials[i] = mat;
+                }
+            }
+            return buildBlockMaterials[Random.Range(0, buildBlockMaterials.Length)];
+        }
+
+        public static void BuildGun()
+        {
+            if (!GetGunInput(false))
+                return;
+
+            var GunData = RenderGun();
+            RaycastHit Ray = GunData.Ray;
+            GameObject NewPointer = GunData.NewPointer;
+
+            if (!GetGunInput(true) || Time.time <= buildGunDelay)
+                return;
+
+            buildGunDelay = Time.time + 0.15f;
+
+            Vector3 hitPos = Ray.collider != null ? Ray.point : NewPointer.transform.position;
+            Vector3 normal = Ray.collider != null && Ray.normal.sqrMagnitude > 0.01f ? Ray.normal.normalized : Vector3.up;
+            float scale = scaleWithPlayer && GTPlayer.Instance != null ? GTPlayer.Instance.scale : 1f;
+            Vector3 blockScale = buildBlockSizes[Random.Range(0, buildBlockSizes.Length)] * scale;
+
+            GameObject block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            block.name = "iiMenu_BuildBlock";
+            block.layer = 0;
+            block.transform.localScale = blockScale;
+            block.transform.rotation = Quaternion.FromToRotation(Vector3.up, normal) * Quaternion.Euler(0f, Random.Range(0, 4) * 90f, 0f);
+            block.transform.position = hitPos + normal * (blockScale.y * 0.5f);
+
+            Renderer renderer = block.GetComponent<Renderer>();
+            if (renderer != null)
+                renderer.sharedMaterial = GetRandomBuildBlockMaterial();
+
+            block.AddComponent<GorillaSurfaceOverride>().overrideIndex = 0;
+            builtBlocks.Add(block);
+        }
+
+        public static void ClearBuiltBlocks()
+        {
+            for (int i = 0; i < builtBlocks.Count; i++)
+                if (builtBlocks[i] != null)
+                    Object.Destroy(builtBlocks[i]);
+
+            builtBlocks.Clear();
+        }
+
         private static int pieceIdSet = -566818631;
         private static float blockDelay;
         public static void BlocksGun()
@@ -3508,11 +3594,12 @@ Piece Name: {gunTarget.name}";
         {
             if (blocks == null)
             {
-                if (ManagerRegistry.BuilderTable == null)
+                BuilderTable table = ManagerRegistry.BuilderTable;
+                if (table == null || table.builderPool == null || table.builderPool.piecePools == null)
                     return new Dictionary<int, string>();
 
                 blocks = new Dictionary<int, string>();
-                foreach (var piece in ManagerRegistry.BuilderTable.builderPool.piecePools.SelectMany(list => list))
+                foreach (var piece in table.builderPool.piecePools.SelectMany(list => list))
                 {
                     try
                     {
@@ -3531,7 +3618,7 @@ Piece Name: {gunTarget.name}";
         public static int GetRandomBlockType()
         {
             int[] blockTypes = GetAllBlockTypes();
-            return blockTypes[Random.Range(0, blockTypes.Length)];
+            return blockTypes.Length > 0 ? blockTypes[Random.Range(0, blockTypes.Length)] : pieceIdSet;
         }
 
         public static void BlockBrowser()
@@ -4381,7 +4468,7 @@ Piece Name: {gunTarget.name}";
             get
             {
                 if (_firefly == null)
-                    _firefly = GetAllType<ThrowableBug>().Where(bug => bug.gameObject.activeInHierarchy && bug.gameObject.name == "Floating Bug Holdable").ToArray()[0];
+                    _firefly = GetAllType<ThrowableBug>().FirstOrDefault(bug => bug != null && bug.gameObject.activeInHierarchy && bug.gameObject.name == "Floating Bug Holdable");
 
                 return _firefly;
             }
@@ -4390,13 +4477,20 @@ Piece Name: {gunTarget.name}";
         public static float getOwnershipDelay;
         public static ThrowableBug GetBugObject(string name)
         {
-            GameObject bugObject;
-            bugObject = name == "Firefly" ? Firefly.gameObject : GetObject(name);
+            GameObject bugObject = null;
+            if (name == "Firefly")
+            {
+                ThrowableBug firefly = Firefly;
+                if (firefly != null)
+                    bugObject = firefly.gameObject;
+            }
+            else
+                bugObject = GetObject(name);
+
             if (bugObject == null)
                 return null;
 
-            ThrowableBug bug = bugObject.GetComponent<ThrowableBug>();
-            return bug ?? null;
+            return bugObject.GetComponent<ThrowableBug>();
         }
 
         public static ThrowableBug GetBug(string name)
@@ -5277,7 +5371,10 @@ Piece Name: {gunTarget.name}";
                         .Where(piece => piece.gameObject.activeInHierarchy)
                         .Where(piece => Vector3.Distance(piece.transform.position, GorillaTagger.Instance.leftHandTransform.position) < 2.5f).ToArray();
 
-                for (int i = 0; i < 100; i++)
+                if (totalPieces.Length == 0)
+                return;
+
+            for (int i = 0; i < 100; i++)
                 {
                     BuilderPiece piece = totalPieces[Random.Range(0, totalPieces.Length)];
                     if (piece.gameObject.activeSelf)
@@ -6033,10 +6130,13 @@ Piece Name: {gunTarget.name}";
 
         public static void RequestCreatePiece(int pieceType, Vector3 position, Quaternion rotation, int materialType, object target = null, bool overrideFreeze = false, bool forceGravity = false, Vector3? velocity = null, Vector3? angVelocity = null)
         {
+            BuilderTable table = ManagerRegistry.BuilderTable;
+            if (table == null || table.builderNetworking == null)
+                return;
+
             if (Buttons.GetIndex("Random Block Type").enabled)
                 pieceType = GetRandomBlockType();
 
-            BuilderTable table = ManagerRegistry.BuilderTable;
             BuilderTableNetworking Networking = table.builderNetworking;
             if (NetworkSystem.Instance.IsMasterClient)
             {
@@ -6158,7 +6258,11 @@ Piece Name: {gunTarget.name}";
 
         public static void RequestGrabPiece(BuilderPiece piece, bool isLefHand, Vector3 localPosition, Quaternion localRotation)
         {
-            BuilderTableNetworking Networking = ManagerRegistry.BuilderTable.builderNetworking;
+            BuilderTable table = ManagerRegistry.BuilderTable;
+            if (piece == null || table == null || table.builderNetworking == null)
+                return;
+
+            BuilderTableNetworking Networking = table.builderNetworking;
             if (NetworkSystem.Instance.IsMasterClient)
             {
                 Networking.photonView.RPC("PieceGrabbedRPC", RpcTarget.All, Networking.CreateLocalCommandId(), piece.pieceId, isLefHand, BitPackUtils.PackHandPosRotForNetwork(localPosition, localRotation), PhotonNetwork.LocalPlayer);
@@ -6169,10 +6273,14 @@ Piece Name: {gunTarget.name}";
 
         public static void RequestPlacePiece(BuilderPiece piece, BuilderPiece attachPiece, sbyte bumpOffsetX, sbyte bumpOffsetZ, byte twist, BuilderPiece parentPiece, int attachIndex, int parentAttachIndex)
         {
-            if (attachPiece.isBuiltIntoTable)
+            if (piece == null || attachPiece == null || attachPiece.isBuiltIntoTable)
                 return;
 
-            BuilderTableNetworking Networking = ManagerRegistry.BuilderTable.builderNetworking;
+            BuilderTable table = ManagerRegistry.BuilderTable;
+            if (table == null || table.builderNetworking == null)
+                return;
+
+            BuilderTableNetworking Networking = table.builderNetworking;
             if (NetworkSystem.Instance.IsMasterClient)
             {
                 Networking.photonView.RPC("PiecePlacedRPC", RpcTarget.All, Networking.CreateLocalCommandId(), piece.pieceId, attachPiece != null ? attachPiece.pieceId : -1, BuilderTable.PackPiecePlacement(twist, bumpOffsetX, bumpOffsetZ), parentPiece != null ? parentPiece.pieceId : -1, attachIndex, parentAttachIndex, PhotonNetwork.LocalPlayer, PhotonNetwork.ServerTimestamp);
@@ -6186,7 +6294,11 @@ Piece Name: {gunTarget.name}";
 
         public static void RequestDropPiece(BuilderPiece piece, Vector3 position, Quaternion rotation, Vector3 velocity, Vector3 angVelocity)
         {
-            BuilderTableNetworking Networking = ManagerRegistry.BuilderTable.builderNetworking;
+            BuilderTable table = ManagerRegistry.BuilderTable;
+            if (piece == null || table == null || table.builderNetworking == null)
+                return;
+
+            BuilderTableNetworking Networking = table.builderNetworking;
             if (NetworkSystem.Instance.IsMasterClient)
             {
                 Networking.photonView.RPC("PieceDroppedRPC", RpcTarget.All, Networking.CreateLocalCommandId(), piece.pieceId, position, rotation, velocity, angVelocity, PhotonNetwork.LocalPlayer);
@@ -6197,10 +6309,13 @@ Piece Name: {gunTarget.name}";
 
         public static void RequestRecyclePiece(BuilderPiece piece, bool playFX, int recyclerID)
         {
-            if (piece.isBuiltIntoTable)
+            if (piece == null || piece.isBuiltIntoTable)
                 return;
 
             BuilderTable table = ManagerRegistry.BuilderTable;
+            if (table == null || table.builderNetworking == null)
+                return;
+
             BuilderTableNetworking Networking = table.builderNetworking;
 
             if (NetworkSystem.Instance.IsMasterClient)
@@ -6482,25 +6597,29 @@ Piece Name: {gunTarget.name}";
             GorillaTagger.Instance.rigidbody.linearVelocity = Vector3.zero;
         }
 
-        private static bool lastWasNull;
         public static void BecomeObject(string objectName)
         {
             ThrowableBug bug = GetBug(objectName);
-            
+            if (BugCoroutine == null)
+            {
+                VRRig.LocalRig.enabled = false;
+                VRRig.LocalRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position - Vector3.up * 99999f;
+            }
+
             if (bug != null)
             {
+                if (BugCoroutine != null)
+                {
+                    CoroutineManager.instance.StopCoroutine(BugCoroutine);
+                    BugCoroutine = null;
+                }
+
                 VRRig.LocalRig.enabled = false;
                 VRRig.LocalRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position - Vector3.up * 99999f;
 
                 bug.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
                 bug.transform.rotation = GorillaTagger.Instance.headCollider.transform.rotation;
-            } else
-            {
-                if (lastWasNull)
-                    VRRig.LocalRig.enabled = true;
             }
-
-            lastWasNull = bug != null;
         }
 
         public static void BecomeCamera()
@@ -6508,12 +6627,21 @@ Piece Name: {gunTarget.name}";
             VRRig.LocalRig.enabled = false;
             VRRig.LocalRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position - Vector3.up * 99999f;
 
+            if (LckSocialCameraManager.Instance == null)
+                return;
+
             LckSocialCamera camera = LckSocialCameraManager.Instance._networkedCococam;
+            if (camera == null)
+                return;
+
             camera.visible = true;
             camera.recording = true;
 
-            camera.m_CameraVisuals.SetNetworkedVisualsActive(true);
-            camera.m_CameraVisuals.SetRecordingState(true);
+            if (camera.m_CameraVisuals != null)
+            {
+                camera.m_CameraVisuals.SetNetworkedVisualsActive(true);
+                camera.m_CameraVisuals.SetRecordingState(true);
+            }
 
             camera.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
             camera.transform.rotation = GorillaTagger.Instance.headCollider.transform.rotation;
@@ -6524,12 +6652,21 @@ Piece Name: {gunTarget.name}";
             VRRig.LocalRig.enabled = false;
             VRRig.LocalRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position - Vector3.up * 99999f;
 
+            if (LckSocialCameraManager.Instance == null)
+                return;
+
             LckSocialCamera camera = LckSocialCameraManager.Instance._networkedTablet;
+            if (camera == null)
+                return;
+
             camera.visible = true;
             camera.recording = true;
 
-            camera.m_CameraVisuals.SetNetworkedVisualsActive(true);
-            camera.m_CameraVisuals.SetRecordingState(true);
+            if (camera.m_CameraVisuals != null)
+            {
+                camera.m_CameraVisuals.SetNetworkedVisualsActive(true);
+                camera.m_CameraVisuals.SetRecordingState(true);
+            }
 
             camera.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
             camera.transform.rotation = GorillaTagger.Instance.headCollider.transform.rotation;
@@ -7113,21 +7250,30 @@ Piece Name: {gunTarget.name}";
             }
         }
 
+        private static float balloonOwnershipDelay;
         public static void BecomeBalloon()
         {
             VRRig.LocalRig.enabled = false;
             VRRig.LocalRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position - Vector3.up * 99999f;
 
+            bool canRequest = Time.time >= balloonOwnershipDelay;
             foreach (BalloonHoldable balloon in GetAllType<BalloonHoldable>())
             {
-                if (balloon.ownerRig.isLocal)
+                if (balloon == null)
+                    continue;
+
+                if (balloon.ownerRig != null && balloon.ownerRig.isLocal)
                 {
                     balloon.gameObject.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
                     balloon.gameObject.transform.rotation = GorillaTagger.Instance.headCollider.transform.rotation;
                     break;
                 }
 
-                balloon.WorldShareableRequestOwnership();
+                if (canRequest)
+                {
+                    balloonOwnershipDelay = Time.time + 0.5f;
+                    balloon.WorldShareableRequestOwnership();
+                }
             }
         }
 
@@ -7137,7 +7283,7 @@ Piece Name: {gunTarget.name}";
             Quaternion HoverboardRotation = GorillaTagger.Instance.headCollider.transform.rotation;
 
             VRRig.LocalRig.enabled = false;
-            VRRig.LocalRig.transform.position = HoverboardPos - Vector3.up * 1f;
+            VRRig.LocalRig.transform.position = HoverboardPos - Vector3.up * 99999f;
 
             SetHoverAllowed(true);
             GTPlayer.Instance.SetHoverActive(true);
@@ -8081,7 +8227,7 @@ Piece Name: {gunTarget.name}";
                     if (Time.time < talkThroughSpeakerScan) return;
                     talkThroughSpeakerScan = Time.time + 2f;
 
-                    talkThroughSpeakerTarget = Object.FindObjectsOfType<GorillaSpeakerLoudness>()
+                    talkThroughSpeakerTarget = Object.FindObjectsByType<GorillaSpeakerLoudness>(FindObjectsSortMode.None)
                         .FirstOrDefault(speaker => speaker != null && speaker.GetComponent<VRRig>() == null && speaker.speaker != null);
 
                     if (talkThroughSpeakerTarget == null)
@@ -8720,7 +8866,6 @@ $@"{largeNewLine}
 
         private static float confettiPopDelay;
         private static float confettiNotifyDelay;
-        private static bool waterGunActive;
         private static bool waterGunWarned;
         private static float waterGunDelay;
 
@@ -8730,7 +8875,7 @@ $@"{largeNewLine}
             if (Time.time < confettiPopDelay) return;
             confettiPopDelay = Time.time + 0.3f;
             int pops = 0;
-            foreach (GorillaTag.Cosmetics.ThrowableHoldableCosmetic popper in UnityEngine.Object.FindObjectsByType<GorillaTag.Cosmetics.ThrowableHoldableCosmetic>(FindObjectsSortMode.None))
+            foreach (GorillaTag.Cosmetics.ThrowableHoldableCosmetic popper in GetAllType<GorillaTag.Cosmetics.ThrowableHoldableCosmetic>(2f))
             {
                 if (popper == null || popper.ownerRig != VRRig.LocalRig) continue;
                 Vector3 pos = popper.transform.position + Vector3.up * 0.1f;
@@ -8758,7 +8903,7 @@ $@"{largeNewLine}
                     waterGunDelay = Time.time + 0.12f;
                     Vector3 handPos = GorillaTagger.Instance.rightHandTransform.position;
                     int spraying = 0;
-                    foreach (GorillaTag.Cosmetics.SprayCanCosmeticNetworked can in UnityEngine.Object.FindObjectsByType<GorillaTag.Cosmetics.SprayCanCosmeticNetworked>(FindObjectsSortMode.None))
+                    foreach (GorillaTag.Cosmetics.SprayCanCosmeticNetworked can in GetAllType<GorillaTag.Cosmetics.SprayCanCosmeticNetworked>(2f))
                     {
                         if (can == null) continue;
                         can.transform.position = handPos;
@@ -8795,6 +8940,92 @@ $@"{largeNewLine}
         {
             foreach (Blink blink in GetAllType<Blink>())
                 Object.Destroy(blink);
+        }
+
+        private static readonly Dictionary<int, (float attackDrag, float speedDrag, float liftBonus, float gravityReduction)> gliderDefaults = new Dictionary<int, (float, float, float, float)>();
+
+        public static void InfiniteGlide()
+        {
+            foreach (GliderHoldable glider in GetAllType<GliderHoldable>())
+            {
+                int id = glider.GetInstanceID();
+                if (!gliderDefaults.ContainsKey(id))
+                    gliderDefaults[id] = (glider.attackDragFactor, glider.dragVsSpeedDragFactor, glider.pullUpLiftBonus, glider.fallingGravityReduction);
+
+                glider.dragVsSpeedDragFactor = 0f;
+                glider.attackDragFactor = 0f;
+                glider.pullUpLiftBonus = 0.35f;
+                glider.fallingGravityReduction = 1f;
+            }
+        }
+
+        public static void DisableInfiniteGlide()
+        {
+            foreach (GliderHoldable glider in GetAllType<GliderHoldable>())
+            {
+                if (gliderDefaults.TryGetValue(glider.GetInstanceID(), out var defaults))
+                {
+                    glider.attackDragFactor = defaults.attackDrag;
+                    glider.dragVsSpeedDragFactor = defaults.speedDrag;
+                    glider.pullUpLiftBonus = defaults.liftBonus;
+                    glider.fallingGravityReduction = defaults.gravityReduction;
+                }
+            }
+        }
+
+        public static void HoverboardAnywhere()
+        {
+            HoverboardPatch.enabled = true;
+            SetHoverAllowed(true);
+        }
+
+        public static void DisableHoverboardAnywhere()
+        {
+            HoverboardPatch.enabled = false;
+            GTPlayer.Instance?.RefreshHoverAllowed();
+        }
+
+        public static void HoverboardBoost()
+        {
+            GTPlayer player = GTPlayer.Instance;
+            if (player == null || rightTrigger <= 0.5f)
+                return;
+
+            if (player.enableHoverMode || (VRRig.LocalRig.hoverboardVisual != null && VRRig.LocalRig.hoverboardVisual.IsHeld))
+                GorillaTagger.Instance.rigidbody.AddForce(player.headCollider.transform.forward * 25f, ForceMode.Acceleration);
+        }
+
+        public static void AirHover()
+        {
+            GTPlayer player = GTPlayer.Instance;
+            if (player == null)
+                return;
+
+            if (player.enableHoverMode || (VRRig.LocalRig.hoverboardVisual != null && VRRig.LocalRig.hoverboardVisual.IsHeld))
+                GorillaTagger.Instance.rigidbody.AddForce(-Physics.gravity, ForceMode.Acceleration);
+        }
+
+        public static void ClearLooseBlocks()
+        {
+            BuilderTable table = ManagerRegistry.BuilderTable;
+            if (table?.pieces == null)
+                return;
+
+            Vector3 handPos = GorillaTagger.Instance.leftHandTransform.position;
+            bool isMaster = PhotonNetwork.IsMasterClient;
+            foreach (BuilderPiece piece in table.pieces.ToArray())
+            {
+                if (piece == null || piece.isBuiltIntoTable || !piece.gameObject.activeInHierarchy)
+                    continue;
+
+                if (piece.state != BuilderPiece.State.Dropped && piece.state != BuilderPiece.State.AttachedToDropped)
+                    continue;
+
+                if (isMaster || Vector3.Distance(piece.transform.position, handPos) < 3f)
+                    table.RequestRecyclePiece(piece, false, PhotonNetwork.LocalPlayer.ActorNumber);
+            }
+
+            RPCProtection();
         }
     }
 }

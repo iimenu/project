@@ -42,6 +42,7 @@ using Hashtable = ExitGames.Client.Photon.Hashtable;
 using JoinType = GorillaNetworking.JoinType;
 using Object = UnityEngine.Object;
 using Random = UnityEngine.Random;
+using Input = iiMenu.Input;
 
 namespace iiMenu.Mods
 {
@@ -574,14 +575,11 @@ namespace iiMenu.Mods
             // CustomMapsTerminal.instance.mapTerminalNetworkObject.photonView.OwnerActorNr = PhotonNetwork.LocalPlayer.ActorNumber;
         }
 
-        private static long? id;
-        private static float setMapDelay;
         public static void VirtualStumpKickGun() { }
 
         public static void VirtualStumpKickAll() { }
 
         public const int ItemCrashCount = 500;
-        public static void GameEntityCrash(GameEntityManager manager, object target, Vector3? targetPosition = null) { }
 
         public static int masterVisualizationType;
         public static void MasterVisualizationType(bool positive = true)
@@ -856,7 +854,6 @@ namespace iiMenu.Mods
             }
         }
 
-        private static float reportDelay;
         public static void DelayBanGun() { }
 
         public static void DelayBanAll() { }
@@ -953,8 +950,6 @@ namespace iiMenu.Mods
             }
         }
 
-        private static float propHuntSpazDelay;
-        private static bool propHuntSpazMode;
         public static void SpazPropHuntObjects() { }
 
         public static void SpazPropHunt() { }
@@ -3810,7 +3805,7 @@ namespace iiMenu.Mods
 
         public static void SnowballSpam()
         {
-            if ((rightGrab || Mouse.current.leftButton.isPressed) && Time.time > snowballDelay)
+            if ((rightGrab || Input.GetMouseButton(0)) && Time.time > snowballDelay)
             {
                 Vector3 startpos = GorillaTagger.Instance.rightHandTransform.position;
                 Vector3 charvel = GTPlayer.Instance.RigidbodyVelocity;
@@ -3818,9 +3813,9 @@ namespace iiMenu.Mods
                 if (Buttons.GetIndex("Shoot Projectiles").enabled)
                 {
                     charvel = GTPlayer.Instance.RigidbodyVelocity + GetGunDirection(GorillaTagger.Instance.rightHandTransform) * ShootStrength;
-                    if (Mouse.current.leftButton.isPressed)
+                    if (Input.GetMouseButton(0))
                     {
-                        Ray ray = TPC.ScreenPointToRay(Mouse.current.position.ReadValue());
+                        Ray ray = TPC.ScreenPointToRay(Input.mousePosition);
                         Physics.Raycast(ray, out var hit, 512f, NoInvisLayerMask());
                         charvel = hit.point - GorillaTagger.Instance.rightHandTransform.transform.position;
                         charvel.Normalize();
@@ -3886,12 +3881,12 @@ namespace iiMenu.Mods
 
         public static void SnowballMinigun()
         {
-            if ((rightGrab || Mouse.current.leftButton.isPressed) && Time.time > snowballDelay)
+            if ((rightGrab || Input.GetMouseButton(0)) && Time.time > snowballDelay)
             {
                 Vector3 velocity = GetGunDirection(GorillaTagger.Instance.rightHandTransform) * ShootStrength;
-                if (Mouse.current.leftButton.isPressed)
+                if (Input.GetMouseButton(0))
                 {
-                    Ray ray = TPC.ScreenPointToRay(Mouse.current.position.ReadValue());
+                    Ray ray = TPC.ScreenPointToRay(Input.mousePosition);
                     Physics.Raycast(ray, out var hit, 512f, NoInvisLayerMask());
                     velocity = hit.point - GorillaTagger.Instance.rightHandTransform.transform.position;
                     velocity.Normalize();
@@ -3905,12 +3900,12 @@ namespace iiMenu.Mods
 
         public static void SnowballShotgun()
         {
-            if ((rightGrab || Mouse.current.leftButton.isPressed) && Time.time > snowballDelay)
+            if ((rightGrab || Input.GetMouseButton(0)) && Time.time > snowballDelay)
             {
                 Vector3 velocity = GetGunDirection(GorillaTagger.Instance.rightHandTransform) * ShootStrength;
-                if (Mouse.current.leftButton.isPressed)
+                if (Input.GetMouseButton(0))
                 {
-                    Ray ray = TPC.ScreenPointToRay(Mouse.current.position.ReadValue());
+                    Ray ray = TPC.ScreenPointToRay(Input.mousePosition);
                     Physics.Raycast(ray, out var hit, 512f, NoInvisLayerMask());
                     velocity = hit.point - GorillaTagger.Instance.rightHandTransform.transform.position;
                     velocity.Normalize();
@@ -3926,12 +3921,12 @@ namespace iiMenu.Mods
 
         public static void SnowballWall()
         {
-            if ((rightGrab || Mouse.current.leftButton.isPressed) && Time.time > snowballDelay)
+            if ((rightGrab || Input.GetMouseButton(0)) && Time.time > snowballDelay)
             {
                 Vector3 velocity = GetGunDirection(GorillaTagger.Instance.rightHandTransform) * ShootStrength;
-                if (Mouse.current.leftButton.isPressed)
+                if (Input.GetMouseButton(0))
                 {
-                    Ray ray = TPC.ScreenPointToRay(Mouse.current.position.ReadValue());
+                    Ray ray = TPC.ScreenPointToRay(Input.mousePosition);
                     Physics.Raycast(ray, out var hit, 512f, NoInvisLayerMask());
                     velocity = hit.point - GorillaTagger.Instance.rightHandTransform.transform.position;
                     velocity.Normalize();
@@ -8152,22 +8147,34 @@ namespace iiMenu.Mods
         private static bool bugBecomeActive;
         private static ThrowableBug bugPhysBug;
 
+        private static ThrowableBug cachedNearestBug;
+        private static float nextBugScanTime;
+        private static float nextBugOwnershipTime;
+
         private static ThrowableBug GetNearestBug()
         {
-            ThrowableBug[] bugs = UnityEngine.Object.FindObjectsByType<ThrowableBug>(FindObjectsSortMode.None);
+            if (cachedNearestBug != null && cachedNearestBug.gameObject.activeInHierarchy)
+                return cachedNearestBug;
+
+            if (Time.time < nextBugScanTime)
+                return null;
+
+            nextBugScanTime = Time.time + 1.5f;
+            ThrowableBug[] bugs = GetAllType<ThrowableBug>();
             ThrowableBug best = null;
             float bestDist = float.MaxValue;
             Vector3 myPos = GorillaTagger.Instance.offlineVRRig.transform.position;
             foreach (ThrowableBug bug in bugs)
             {
                 if (bug == null) continue;
-                float dist = Vector3.Distance(bug.transform.position, myPos);
+                float dist = Vector3.SqrMagnitude(bug.transform.position - myPos);
                 if (dist < bestDist)
                 {
                     bestDist = dist;
                     best = bug;
                 }
             }
+            cachedNearestBug = best;
             return best;
         }
 
@@ -8240,7 +8247,7 @@ namespace iiMenu.Mods
                     bug.thrownYVelocity = 0f;
                 }
                 bugPhysObj.transform.SetPositionAndRotation(rightHand.position, rightHand.rotation);
-                body.velocity = Vector3.zero;
+                body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
             }
             else if (Vector3.Distance(bug.transform.position, leftHand.position) < 0.7f && leftGrab)
@@ -8254,7 +8261,7 @@ namespace iiMenu.Mods
                     bug.thrownYVelocity = 0f;
                 }
                 bugPhysObj.transform.SetPositionAndRotation(leftHand.position, leftHand.rotation);
-                body.velocity = Vector3.zero;
+                body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
             }
             else if (bugPhysGrabbing)
@@ -8262,13 +8269,13 @@ namespace iiMenu.Mods
                 bugPhysGrabbing = false;
                 if (Vector3.Distance(bug.transform.position, rightHand.position) < 0.7f)
                 {
-                    body.velocity = GorillaLocomotion.GTPlayer.Instance.rightHand.velocityTracker.GetAverageVelocity();
-                    body.angularVelocity = body.velocity * 10f;
+                    body.linearVelocity = GorillaLocomotion.GTPlayer.Instance.rightHand.velocityTracker.GetAverageVelocity();
+                    body.angularVelocity = body.linearVelocity * 10f;
                 }
                 else if (Vector3.Distance(bug.transform.position, leftHand.position) < 0.7f)
                 {
-                    body.velocity = GorillaLocomotion.GTPlayer.Instance.leftHand.velocityTracker.GetAverageVelocity();
-                    body.angularVelocity = body.velocity * 10f;
+                    body.linearVelocity = GorillaLocomotion.GTPlayer.Instance.leftHand.velocityTracker.GetAverageVelocity();
+                    body.angularVelocity = body.linearVelocity * 10f;
                 }
             }
 
@@ -8297,22 +8304,32 @@ namespace iiMenu.Mods
         {
             if (!GetBugControl()) return;
             bugBecomeActive = true;
-            GorillaTagger.Instance.offlineVRRig.enabled = false;
+            VRRig.LocalRig.enabled = false;
+            VRRig.LocalRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position - Vector3.up * 99999f;
             NotificationManager.SendNotification("<color=grey>[</color><color=green>BUG</color><color=grey>]</color> You are the bug.");
         }
 
         public static void Disable_BecomeBug()
         {
             bugBecomeActive = false;
-            GorillaTagger.Instance.offlineVRRig.enabled = true;
+            cachedNearestBug = null;
+            Movement.EnableRig();
         }
 
         private static void BugBecomeTick()
         {
+            VRRig.LocalRig.enabled = false;
+            VRRig.LocalRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position - Vector3.up * 99999f;
+
             ThrowableBug bug = GetNearestBug();
             if (bug == null) return;
 
-            bug.WorldShareableRequestOwnership();
+            if (!bug.IsMyItem() && Time.time >= nextBugOwnershipTime)
+            {
+                nextBugOwnershipTime = Time.time + 0.5f;
+                bug.WorldShareableRequestOwnership();
+            }
+
             bug.transform.position = GorillaLocomotion.GTPlayer.Instance.headCollider.transform.position;
             bug.transform.rotation = GorillaLocomotion.GTPlayer.Instance.headCollider.transform.rotation;
         }
@@ -8465,14 +8482,14 @@ namespace iiMenu.Mods
             {
                 lucyPhysGrabbing = true;
                 lucyPhysObj.transform.SetPositionAndRotation(rightHand.position, rightHand.rotation);
-                body.velocity = Vector3.zero;
+                body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
             }
             else if (Vector3.Distance(ghost.transform.position, leftHand.position) < 1.5f && leftGrab)
             {
                 lucyPhysGrabbing = true;
                 lucyPhysObj.transform.SetPositionAndRotation(leftHand.position, leftHand.rotation);
-                body.velocity = Vector3.zero;
+                body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
             }
             else if (lucyPhysGrabbing)
@@ -8480,13 +8497,13 @@ namespace iiMenu.Mods
                 lucyPhysGrabbing = false;
                 if (Vector3.Distance(ghost.transform.position, rightHand.position) < 1.5f)
                 {
-                    body.velocity = GorillaLocomotion.GTPlayer.Instance.rightHand.velocityTracker.GetAverageVelocity();
-                    body.angularVelocity = body.velocity * 5f;
+                    body.linearVelocity = GorillaLocomotion.GTPlayer.Instance.rightHand.velocityTracker.GetAverageVelocity();
+                    body.angularVelocity = body.linearVelocity * 5f;
                 }
                 else if (Vector3.Distance(ghost.transform.position, leftHand.position) < 1.5f)
                 {
-                    body.velocity = GorillaLocomotion.GTPlayer.Instance.leftHand.velocityTracker.GetAverageVelocity();
-                    body.angularVelocity = body.velocity * 5f;
+                    body.linearVelocity = GorillaLocomotion.GTPlayer.Instance.leftHand.velocityTracker.GetAverageVelocity();
+                    body.angularVelocity = body.linearVelocity * 5f;
                 }
             }
 

@@ -1122,7 +1122,7 @@ exit 0";
             else
                 themeType--;
 
-            const int themeCount = 69;
+            const int themeCount = 70;
 
             if (themeType > themeCount)
                 themeType = 1;
@@ -3405,6 +3405,38 @@ exit 0";
                         new ExtGradient
                         {
                             colors = ExtGradient.GetSolidGradient(Color.white)
+                        }
+                    };
+                    break;
+                case 70:
+                    backgroundColor = new ExtGradient
+                    {
+                        colors = ExtGradient.GetSolidGradient(new Color32(28, 30, 34, 245))
+                    };
+                    buttonColors = new[]
+                    {
+                        new ExtGradient
+                        {
+                            colors = ExtGradient.GetSolidGradient(new Color32(42, 46, 54, 240))
+                        },
+                        new ExtGradient
+                        {
+                            colors = ExtGradient.GetSolidGradient(new Color32(190, 28, 42, 255))
+                        }
+                    };
+                    textColors = new[]
+                    {
+                        new ExtGradient
+                        {
+                            colors = ExtGradient.GetSolidGradient(Color.white)
+                        },
+                        new ExtGradient
+                        {
+                            colors = ExtGradient.GetSolidGradient(Color.white)
+                        },
+                        new ExtGradient
+                        {
+                            colors = ExtGradient.GetSolidGradient(new Color32(255, 240, 180, 255))
                         }
                     };
                     break;
@@ -7148,7 +7180,7 @@ exit 0";
             LeftSecondaryButton,
             RightSecondaryButton,
             JoystickClick,
-            LeftOverride
+            RightJoystickClick
         }
 
         public static readonly Dictionary<ControllerBinding, KeyCode> pcBindings = new Dictionary<ControllerBinding, KeyCode>
@@ -7157,12 +7189,12 @@ exit 0";
             { ControllerBinding.RightSecondaryButton, KeyCode.R },
             { ControllerBinding.LeftPrimaryButton, KeyCode.F },
             { ControllerBinding.LeftSecondaryButton, KeyCode.G },
-            { ControllerBinding.LeftGrip, KeyCode.LeftBracket },
-            { ControllerBinding.RightGrip, KeyCode.RightBracket },
-            { ControllerBinding.LeftTrigger, KeyCode.Minus },
-            { ControllerBinding.RightTrigger, KeyCode.Equals },
-            { ControllerBinding.JoystickClick, KeyCode.Return },
-            { ControllerBinding.LeftOverride, KeyCode.LeftAlt }
+            { ControllerBinding.LeftGrip, KeyCode.Z },
+            { ControllerBinding.RightGrip, KeyCode.X },
+            { ControllerBinding.LeftTrigger, KeyCode.Y },
+            { ControllerBinding.RightTrigger, KeyCode.T },
+            { ControllerBinding.JoystickClick, KeyCode.J },
+            { ControllerBinding.RightJoystickClick, KeyCode.K }
         };
 
         public static string GetPCControlsPath()
@@ -7189,6 +7221,7 @@ exit 0";
                 string[] lines = data.Split('\n');
                 pcBindings.Clear();
 
+                bool migrated = false;
                 foreach (string line in lines)
                 {
                     string finalLine = line.Trim();
@@ -7198,8 +7231,43 @@ exit 0";
 
                     string[] splitData = finalLine.Split(" - ");
 
+                    if (splitData[1] == "LeftOverride")
+                    {
+                        migrated = true;
+                        continue;
+                    }
+
                     if (Enum.TryParse(splitData[1], out ControllerBinding binding) && Enum.TryParse(splitData[0], out KeyCode key))
                         pcBindings[binding] = key;
+                }
+
+                KeyCode MigrateLegacyKey(ControllerBinding binding, KeyCode legacy, KeyCode modern)
+                {
+                    if (pcBindings.TryGetValue(binding, out KeyCode cur) && cur == legacy)
+                    {
+                        migrated = true;
+                        return modern;
+                    }
+                    return pcBindings.TryGetValue(binding, out cur) ? cur : modern;
+                }
+
+                pcBindings[ControllerBinding.LeftGrip] = MigrateLegacyKey(ControllerBinding.LeftGrip, KeyCode.LeftBracket, KeyCode.Z);
+                pcBindings[ControllerBinding.RightGrip] = MigrateLegacyKey(ControllerBinding.RightGrip, KeyCode.RightBracket, KeyCode.X);
+                pcBindings[ControllerBinding.LeftTrigger] = MigrateLegacyKey(ControllerBinding.LeftTrigger, KeyCode.Minus, KeyCode.Y);
+                pcBindings[ControllerBinding.RightTrigger] = MigrateLegacyKey(ControllerBinding.RightTrigger, KeyCode.Equals, KeyCode.T);
+                pcBindings[ControllerBinding.JoystickClick] = MigrateLegacyKey(ControllerBinding.JoystickClick, KeyCode.Return, KeyCode.J);
+                if (!pcBindings.ContainsKey(ControllerBinding.RightJoystickClick))
+                {
+                    pcBindings[ControllerBinding.RightJoystickClick] = KeyCode.K;
+                    migrated = true;
+                }
+
+                if (migrated)
+                {
+                    var updatedLines = new List<string>();
+                    foreach (var pair in pcBindings)
+                        updatedLines.Add($"{pair.Value} - {pair.Key}");
+                    File.WriteAllLines(fileName, updatedLines);
                 }
             }
             else

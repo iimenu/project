@@ -6,11 +6,15 @@
  * and modification history. Do not remove this notice.
  */
 
+using ExitGames.Client.Photon;
 using GorillaLocomotion.Gameplay;
 using HarmonyLib;
 using iiMenu.Extensions;
 using Photon.Pun;
 using Photon.Realtime;
+using Photon.Voice;
+using Photon.Voice.Unity;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -342,5 +346,203 @@ namespace iiMenu.Patches.Safety
                     if (__args[i] is PhotonMessageInfo pmi) { info = pmi; break; }
             return AntiCrashCritterCore.ValidateIncoming(CrittersManager.instance, info);
         }
+    }
+
+    public static class VoiceCrashGuard
+    {
+        public const int MinSampleRate = 8000;
+        public const int MaxSampleRate = 96000;
+        public const int MinChannels = 1;
+        public const int MaxChannels = 2;
+        public const int MaxFrameSamples = 8192;
+        public const int MaxPlaybackBufferSamples = 262144;
+
+        public static bool IsValidFormat(int sampleRate, int channels) =>
+            sampleRate >= MinSampleRate && sampleRate <= MaxSampleRate &&
+            channels >= MinChannels && channels <= MaxChannels;
+
+        public static bool IsValidFrame(int sampleRate, int channels, int frameSamplesPerChannel) =>
+            IsValidFormat(sampleRate, channels) && frameSamplesPerChannel > 0 && frameSamplesPerChannel <= MaxFrameSamples;
+
+        public static bool IsValidPlaybackBuffer(int sampleRate, int channels, int bufferSamples) =>
+            IsValidFormat(sampleRate, channels) && bufferSamples > 0 && bufferSamples <= MaxPlaybackBufferSamples;
+
+        public static bool IsValidVoiceInfo(VoiceInfo info) =>
+            IsValidFormat(info.SamplingRate, info.Channels) &&
+            info.FrameDurationSamples >= 0 && info.FrameDurationSamples <= MaxFrameSamples &&
+            info.FrameSize >= 0 && info.FrameSize <= MaxFrameSamples * info.Channels;
+    }
+
+    [SecurityPatch]
+    [HarmonyPatch]
+    public static class Patch_NetworkInstantiate
+    {
+        [HarmonyPrepare]
+        public static bool Prepare() => FindMethod() != null;
+
+        [HarmonyTargetMethod]
+        public static MethodBase FindMethod() =>
+            AccessTools.Method(typeof(PhotonNetwork), "NetworkInstantiate", new[] { typeof(Hashtable), typeof(Player) });
+
+        [HarmonyPrefix]
+        public static bool Prefix(Hashtable networkEvent, ref GameObject __result)
+        {
+            if (IsValidSpawn(networkEvent))
+                return true;
+
+            __result = null;
+            return false;
+        }
+
+        private static bool IsValidSpawn(Hashtable networkEvent)
+        {
+            if (networkEvent == null)
+                return false;
+
+            if (!networkEvent.TryGetValue((byte)0, out object prefabObj) || !(prefabObj is string prefabName) || string.IsNullOrWhiteSpace(prefabName))
+                return false;
+
+            if (networkEvent.TryGetValue((byte)1, out object posObj) && posObj != null)
+            {
+                if (!(posObj is Vector3 pos) || float.IsNaN(pos.x) || float.IsNaN(pos.y) || float.IsNaN(pos.z) || float.IsInfinity(pos.x) || float.IsInfinity(pos.y) || float.IsInfinity(pos.z))
+                    return false;
+            }
+
+            bool hasViewId = false;
+            if (networkEvent.TryGetValue((byte)4, out object viewIdsObj))
+            {
+                if (!(viewIdsObj is int[] viewIds) || viewIds.Length == 0 || viewIds.Length > 32)
+                    return false;
+
+                foreach (int viewId in viewIds)
+                    if (viewId <= 0 || PhotonView.Find(viewId) != null)
+                        return false;
+
+                hasViewId = true;
+            }
+
+            if (networkEvent.TryGetValue((byte)7, out object instIdObj))
+            {
+                if (!(instIdObj is int instId) || instId <= 0 || (!hasViewId && PhotonView.Find(instId) != null))
+                    return false;
+
+                hasViewId = true;
+            }
+
+            return hasViewId;
+        }
+    }
+
+    [SecurityPatch]
+    [HarmonyPatch]
+    public static class Patch_ExecuteRpc
+    {
+        [HarmonyPrepare]
+        public static bool Prepare() => FindMethod() != null;
+
+        [HarmonyTargetMethod]
+        public static MethodBase FindMethod() =>
+            AccessTools.Method(typeof(PhotonNetwork), "ExecuteRpc", new[] { typeof(Hashtable), typeof(Player) });
+
+        [HarmonyPrefix]
+        public static bool Prefix(Hashtable rpcData)
+        {
+            if (rpcData != null && rpcData.TryGetValue((byte)4, out object paramsObj) && paramsObj is object[] parameters && parameters.Length > 128)
+                return false;
+
+            return true;
+        }
+
+        [HarmonyFinalizer]
+        public static Exception Finalizer() => null;
+    }
+
+    [SecurityPatch]
+    [HarmonyPatch]
+    public static class Patch_PhotonOnEvent
+    {
+        [HarmonyPrepare]
+        public static bool Prepare() => FindMethod() != null;
+
+        [HarmonyTargetMethod]
+        public static MethodBase FindMethod() =>
+            AccessTools.Method(typeof(PhotonNetwork), "OnEvent", new[] { typeof(EventData) });
+
+        [HarmonyFinalizer]
+        public static Exception Finalizer() => null;
+    }
+
+    [SecurityPatch]
+    [HarmonyPatch]
+    public static class Patch_VoiceConnectionRemoteInfo
+    {
+        [HarmonyPrepare]
+        public static bool Prepare() => FindMethod() != null;
+
+        [HarmonyTargetMethod]
+        public static MethodBase FindMethod() =>
+            AccessTools.Method(typeof(VoiceConnection), "OnRemoteVoiceInfo");
+
+        [HarmonyPrefix]
+        public static bool Prefix(VoiceInfo voiceInfo) =>
+            VoiceCrashGuard.IsValidVoiceInfo(voiceInfo);
+    }
+
+    [SecurityPatch]
+    [HarmonyPatch]
+    public static class Patch_SpeakerRemoteInfo
+    {
+        [HarmonyPrepare]
+        public static bool Prepare() => FindMethod() != null;
+
+        [HarmonyTargetMethod]
+        public static MethodBase FindMethod() =>
+            AccessTools.Method(typeof(Speaker), "OnRemoteVoiceInfo", new[] { typeof(RemoteVoiceLink) });
+
+        [HarmonyPrefix]
+        public static bool Prefix(RemoteVoiceLink stream, ref bool __result)
+        {
+            if (stream != null && VoiceCrashGuard.IsValidVoiceInfo(stream.Info))
+                return true;
+
+            __result = false;
+            return false;
+        }
+    }
+
+    [SecurityPatch]
+    [HarmonyPatch]
+    public static class Patch_SpeakerAudioOutputStart
+    {
+        [HarmonyPrepare]
+        public static bool Prepare() => FindMethod() != null;
+
+        [HarmonyTargetMethod]
+        public static MethodBase FindMethod() =>
+            AccessTools.Method(typeof(Speaker), "AudioOutputStart", new[] { typeof(int), typeof(int), typeof(int) });
+
+        [HarmonyPrefix]
+        public static bool Prefix(int frequency, int channels, int frameSamplesPerChannel) =>
+            VoiceCrashGuard.IsValidFrame(frequency, channels, frameSamplesPerChannel);
+    }
+
+    [SecurityPatch]
+    [HarmonyPatch]
+    public static class Patch_UnityAudioOutCreate
+    {
+        [HarmonyPrepare]
+        public static bool Prepare() => FindMethod() != null;
+
+        [HarmonyTargetMethod]
+        public static MethodBase FindMethod() =>
+            AccessTools.Method(typeof(UnityAudioOut), nameof(UnityAudioOut.OutCreate), new[] { typeof(int), typeof(int), typeof(int) });
+
+        [HarmonyPrefix]
+        public static bool Prefix(int frequency, int channels, int bufferSamples) =>
+            VoiceCrashGuard.IsValidPlaybackBuffer(frequency, channels, bufferSamples);
+
+        [HarmonyFinalizer]
+        public static Exception Finalizer(Exception __exception) =>
+            __exception is ArgumentException ? null : __exception;
     }
 }
