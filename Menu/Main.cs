@@ -775,8 +775,8 @@ namespace iiMenu.Menu
                     int randomChance = Random.Range(1, 400);
                     if (randomChance == 21)
                     {
-                        VRRig.LocalRig.PlayHandTapLocal(84, true, 0.4f);
-                        VRRig.LocalRig.PlayHandTapLocal(84, false, 0.4f);
+                        PlayLocalTap(84, true, 0.4f);
+                        PlayLocalTap(84, false, 0.4f);
                         NotificationManager.SendNotification("<color=grey>[</color><color=#FF00FF>FUN FACT</color><color=grey>]</color> " + facts[Random.Range(0, facts.Length - 1)] + "");
                     }
                 }
@@ -1177,12 +1177,15 @@ namespace iiMenu.Menu
                 #region Ghostview
                 try
                 {
-                    if (!legacyGhostview && GhostRig == null)
+                    bool isEmoting = EmoteManager.Kyle != null && Time.time < EmoteManager.emoteTime;
+
+                    if (!legacyGhostview && GhostRig == null && !isEmoting)
                     {
                         GameObject ghostRigHolder = new GameObject("ghostRigHolder");
                         ghostRigHolder.SetActive(false);
 
                         GhostRig = Instantiate(VRRig.LocalRig, GTPlayer.Instance.transform.position, GTPlayer.Instance.transform.rotation, ghostRigHolder.transform);
+                        GhostRig.enabled = false;
                         GhostRig.headBodyOffset = Vector3.zero;
                         GhostRig.gameObject.name = "GhostRig";
 
@@ -1220,7 +1223,7 @@ namespace iiMenu.Menu
                         legacyGhostViewRight.transform.localScale = new Vector3(0.1f, 0.1f, 0.1f);
                     }
 
-                    if ((!VRRig.LocalRig.enabled || ghostException) && !disableGhostview)
+                    if (((!VRRig.LocalRig.enabled && !(isEmoting && EmoteManager.rigWasEnabled)) || ghostException) && !disableGhostview && (legacyGhostview || GhostRig != null))
                     {
                         Color color = Buttons.GetIndex("Swap Ghostview Colors").enabled ? buttonColors[1].GetCurrentColor() : backgroundColor.GetCurrentColor();
 
@@ -1247,7 +1250,9 @@ namespace iiMenu.Menu
                             if (legacyGhostViewRight != null && legacyGhostViewRight.activeSelf)
                                 legacyGhostViewRight.SetActive(false);
 
+                            bool wasInactive = !GhostRig.gameObject.activeSelf;
                             GhostRig.gameObject.SetActive(true);
+                            GhostRig.enabled = false;
 
                             Color ghm = color;
                             ghm.a = 0.5f;
@@ -1255,13 +1260,26 @@ namespace iiMenu.Menu
                             GhostMaterial.color = ghm;
                             GhostRig.mainSkin.material = GhostMaterial;
 
-                            GhostRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
-                            GhostRig.transform.rotation = GorillaTagger.Instance.bodyCollider.transform.rotation;
+                            Transform headTr = GorillaTagger.Instance.headCollider.transform;
+                            float headYaw = headTr.eulerAngles.y;
+                            if (wasInactive)
+                                ghostBodyYaw = headYaw;
+                            else
+                            {
+                                float deltaYaw = Mathf.DeltaAngle(ghostBodyYaw, headYaw);
+                                if (Mathf.Abs(deltaYaw) > 40f)
+                                    ghostBodyYaw = Mathf.MoveTowardsAngle(ghostBodyYaw, headYaw - Mathf.Sign(deltaYaw) * 40f, 360f * Time.deltaTime);
+                            }
 
-                            if (GhostRig.headConstraint != null)
-                                GhostRig.headConstraint.rotation = GorillaTagger.Instance.headCollider.transform.rotation;
+                            Vector3 bodyUp = GorillaTagger.Instance.bodyCollider != null ? GorillaTagger.Instance.bodyCollider.transform.up : Vector3.up;
+                            Quaternion bodyRot = Quaternion.FromToRotation(Vector3.up, bodyUp) * Quaternion.Euler(0f, ghostBodyYaw, 0f);
+                            GhostRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
+                            GhostRig.transform.rotation = bodyRot;
+
                             if (GhostRig.head != null && GhostRig.head.rigTarget != null)
-                                GhostRig.head.rigTarget.rotation = GorillaTagger.Instance.headCollider.transform.rotation;
+                                GhostRig.head.rigTarget.rotation = headTr.rotation;
+                            else if (GhostRig.headConstraint != null)
+                                GhostRig.headConstraint.rotation = headTr.rotation;
 
                             (Vector3 lPos, Quaternion lRot, _, _, _) = ControllerUtilities.GetTrueLeftHand();
                             (Vector3 rPos, Quaternion rRot, _, _, _) = ControllerUtilities.GetTrueRightHand();
@@ -2006,7 +2024,7 @@ namespace iiMenu.Menu
                     }
 
                     if (pcKeyboardSounds)
-                        VRRig.LocalRig.PlayHandTapLocal(66, false, buttonClickVolume / 10f);
+                        PlayLocalTap(66, false, buttonClickVolume / 10f);
                     pageNumber = 0;
 
                     if (!clickGUI)
@@ -7018,6 +7036,29 @@ namespace iiMenu.Menu
             } catch { }
         }
 
+        public static void PlayLocalTap(int soundIndex, bool isLeft, float volume)
+        {
+            if (VRRig.LocalRig != null && VRRig.LocalRig.enabled)
+            {
+                try
+                {
+                    VRRig.LocalRig.PlayHandTapLocal(soundIndex, isLeft, volume);
+                    return;
+                }
+                catch { }
+            }
+
+            try
+            {
+                if (GTPlayer.Instance?.materialData != null && soundIndex >= 0 && soundIndex < GTPlayer.Instance.materialData.Count)
+                {
+                    AudioClip clip = GTPlayer.Instance.materialData[soundIndex].audio;
+                    if (clip != null) Play2DAudio(clip, volume);
+                }
+            }
+            catch { }
+        }
+
         public static void PlayButtonSound(string buttonText = null, bool overlapHand = false, bool leftOverlap = false)
         {
             bool archiveRightHand = rightHand;
@@ -7029,10 +7070,11 @@ namespace iiMenu.Menu
                     GorillaTagger.Instance.StartVibration(rightHand, GorillaTagger.Instance.tagHapticStrength / 2f, GorillaTagger.Instance.tagHapticDuration / 2f);
 
                 VRRig rig = VRRig.LocalRig ?? GorillaTagger.Instance?.offlineVRRig;
+                bool rigActive = rig != null && rig.enabled;
 
                 if (themeType == 69)
                 {
-                    AudioSource audioSource = rightHand ? rig?.leftHandPlayer : rig?.rightHandPlayer;
+                    AudioSource audioSource = rigActive ? (rightHand ? rig.leftHandPlayer : rig.rightHandPlayer) : null;
                     if (audioSource != null && audioSource.isActiveAndEnabled)
                     {
                         audioSource.volume = buttonClickVolume / 10f;
@@ -7054,29 +7096,8 @@ namespace iiMenu.Menu
 
                 if (buttonClickIndex <= 3 || buttonClickIndex == 11 || buttonClickIndex == 25)
                 {
-                    bool played = false;
-                    if (rig != null && rig.enabled)
-                    {
-                        try
-                        {
-                            rig.PlayHandTapLocal(buttonClickSound, rightHand, buttonClickVolume / 10f);
-                            played = true;
-                        }
-                        catch { }
-                    }
-                    if (!played)
-                    {
-                        try
-                        {
-                            if (GTPlayer.Instance?.materialData != null && buttonClickSound >= 0 && buttonClickSound < GTPlayer.Instance.materialData.Count)
-                            {
-                                AudioClip clip = GTPlayer.Instance.materialData[buttonClickSound].audio;
-                                if (clip != null) Play2DAudio(clip, buttonClickVolume / 10f);
-                            }
-                        }
-                        catch { }
-                    }
-                    if (PhotonNetwork.InRoom && serversidedButtonSounds && GorillaTagger.Instance?.myVRRig != null)
+                    PlayLocalTap(buttonClickSound, rightHand, buttonClickVolume / 10f);
+                    if (PhotonNetwork.InRoom && serversidedButtonSounds && rigActive && GorillaTagger.Instance?.myVRRig != null)
                     {
                         GorillaTagger.Instance.myVRRig.SendRPC("RPC_PlayHandTap", RpcTarget.Others, buttonClickSound, rightHand, buttonClickVolume / 10f);
                         RPCProtection();
@@ -7227,13 +7248,13 @@ namespace iiMenu.Menu
                                     if (target.rebindKey != null)
                                     {
                                         target.rebindKey = null;
-                                        VRRig.LocalRig.PlayHandTapLocal(48, rightHand, 0.4f);
+                                        PlayLocalTap(48, rightHand, 0.4f);
                                         NotificationManager.SendNotification("<color=grey>[</color><color=purple>REBINDS</color><color=grey>]</color> Successfully rebinded mod to default.");
                                     }
                                     else
                                     {
                                         target.rebindKey = BindInput;
-                                        VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
+                                        PlayLocalTap(50, rightHand, 0.4f);
                                         NotificationManager.SendNotification($"<color=grey>[</color><color=purple>BINDS</color><color=grey>]</color> Successfully rebinded mod to {BindInput}.");
                                     }
                                 }
@@ -7244,14 +7265,14 @@ namespace iiMenu.Menu
                                         if (favorites.Contains(target.buttonText))
                                         {
                                             favorites.Remove(target.buttonText);
-                                            VRRig.LocalRig.PlayHandTapLocal(48, rightHand, 0.4f);
+                                            PlayLocalTap(48, rightHand, 0.4f);
 
                                             NotificationManager.SendNotification("<color=grey>[</color><color=yellow>FAVORITES</color><color=grey>]</color> Removed from favorites.");
                                         }
                                         else
                                         {
                                             favorites.Add(target.buttonText);
-                                            VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
+                                            PlayLocalTap(50, rightHand, 0.4f);
 
                                             NotificationManager.SendNotification("<color=grey>[</color><color=yellow>FAVORITES</color><color=grey>]</color> Added to favorites.");
                                         }
@@ -7265,13 +7286,13 @@ namespace iiMenu.Menu
                                 if (!quickActions.Contains(target.buttonText))
                                 {
                                     quickActions.Add(target.buttonText);
-                                    VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
+                                    PlayLocalTap(50, rightHand, 0.4f);
 
                                     NotificationManager.SendNotification("<color=grey>[</color><color=purple>QUICK ACTIONS</color><color=grey>]</color> Added quick action button.");
                                 } else
                                 {
                                     quickActions.Remove(target.buttonText);
-                                    VRRig.LocalRig.PlayHandTapLocal(48, rightHand, 0.4f);
+                                    PlayLocalTap(48, rightHand, 0.4f);
                                     
                                     NotificationManager.SendNotification("<color=grey>[</color><color=purple>QUICK ACTIONS</color><color=grey>]</color> Removed quick action button.");
                                 }
@@ -7418,13 +7439,13 @@ namespace iiMenu.Menu
                             if (target.rebindKey != null)
                             {
                                 target.rebindKey = null;
-                                VRRig.LocalRig.PlayHandTapLocal(48, rightHand, 0.4f);
+                                PlayLocalTap(48, rightHand, 0.4f);
                                 NotificationManager.SendNotification("<color=grey>[</color><color=purple>REBINDS</color><color=grey>]</color> Successfully rebinded mod to default.");
                             }
                             else
                             {
                                 target.rebindKey = BindInput;
-                                VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
+                                PlayLocalTap(50, rightHand, 0.4f);
                                 NotificationManager.SendNotification($"<color=grey>[</color><color=purple>BINDS</color><color=grey>]</color> Successfully rebinded mod to {BindInput}.");
                             }
                         }
@@ -7435,14 +7456,14 @@ namespace iiMenu.Menu
                                 if (favorites.Contains(target.buttonText))
                                 {
                                     favorites.Remove(target.buttonText);
-                                    VRRig.LocalRig.PlayHandTapLocal(48, rightHand, 0.4f);
+                                    PlayLocalTap(48, rightHand, 0.4f);
 
                                     NotificationManager.SendNotification("<color=grey>[</color><color=yellow>FAVORITES</color><color=grey>]</color> Removed from favorites.");
                                 }
                                 else
                                 {
                                     favorites.Add(target.buttonText);
-                                    VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
+                                    PlayLocalTap(50, rightHand, 0.4f);
 
                                     NotificationManager.SendNotification("<color=grey>[</color><color=yellow>FAVORITES</color><color=grey>]</color> Added to favorites.");
                                 }
@@ -7456,14 +7477,14 @@ namespace iiMenu.Menu
                             if (!quickActions.Contains(target.buttonText))
                             {
                                 quickActions.Add(target.buttonText);
-                                VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
+                                PlayLocalTap(50, rightHand, 0.4f);
 
                                 NotificationManager.SendNotification("<color=grey>[</color><color=purple>QUICK ACTIONS</color><color=grey>]</color> Added quick action button.");
                             }
                             else
                             {
                                 quickActions.Remove(target.buttonText);
-                                VRRig.LocalRig.PlayHandTapLocal(48, rightHand, 0.4f);
+                                PlayLocalTap(48, rightHand, 0.4f);
 
                                 NotificationManager.SendNotification("<color=grey>[</color><color=purple>QUICK ACTIONS</color><color=grey>]</color> Removed quick action button.");
                             }
@@ -8144,7 +8165,7 @@ jgs \_   _/ |Oo\
                     bind.Remove(target.buttonText);
                 if (pendingBindMod == target.buttonText)
                     pendingBindMod = null;
-                VRRig.LocalRig.PlayHandTapLocal(48, rightHand, 0.4f);
+                PlayLocalTap(48, rightHand, 0.4f);
                 NotificationManager.SendNotification($"<color=grey>[</color><color=purple>BINDS</color><color=grey>]</color> Removed keybind from <color=white>{target.buttonText}</color>.");
                 ReloadMenu();
             }
@@ -8153,7 +8174,7 @@ jgs \_   _/ |Oo\
                 pendingBindMod = target.buttonText;
                 pendingBindTime = Time.unscaledTime + 6f;
                 pendingBindTriggerReleased = false;
-                VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
+                PlayLocalTap(50, rightHand, 0.4f);
                 NotificationManager.SendNotification($"<color=grey>[</color><color=purple>BINDS</color><color=grey>]</color> Press any key (PC) or controller button (VR) for <color=white>{target.buttonText}</color>...");
             }
         }
@@ -8211,7 +8232,7 @@ jgs \_   _/ |Oo\
             }
             if (!BindStates.ContainsKey(inputKey))
                 BindStates[inputKey] = false;
-            VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
+            PlayLocalTap(50, rightHand, 0.4f);
             NotificationManager.SendNotification($"<color=grey>[</color><color=purple>BINDS</color><color=grey>]</color> Bound <color=white>{modName}</color> to <color=green>[{inputKey}]</color>.");
             ReloadMenu();
         }
@@ -8266,6 +8287,7 @@ jgs \_   _/ |Oo\
         public static TextMeshPro keyboardInputObject;
         public static TextMeshPro title;
         public static VRRig GhostRig;
+        private static float ghostBodyYaw;
         public static GameObject legacyGhostViewLeft;
         public static GameObject legacyGhostViewRight;
         public static Material GhostMaterial;

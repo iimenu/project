@@ -6595,6 +6595,33 @@ namespace iiMenu.Mods
             }
         }
 
+        private static Vector3 GetActiveHandPosition(bool left = false)
+        {
+            if (GTPlayer.Instance != null)
+            {
+                Transform ctrl = GTPlayer.Instance.GetControllerTransform(left);
+                if (ctrl != null)
+                {
+                    GTPlayer.HandState handState = left ? GTPlayer.Instance.LeftHand : GTPlayer.Instance.RightHand;
+                    return ctrl.position + ctrl.rotation * (handState.handOffset * GTPlayer.Instance.scale);
+                }
+            }
+
+            if (GhostRig != null && GhostRig.gameObject.activeInHierarchy)
+            {
+                Transform ghostHand = left ? GhostRig.leftHandTransform : GhostRig.rightHandTransform;
+                if (ghostHand != null)
+                    return ghostHand.position;
+            }
+
+            return left ? GorillaTagger.Instance.leftHandTransform.position : GorillaTagger.Instance.rightHandTransform.position;
+        }
+
+        private static Vector3 GetActivePlayerPosition() =>
+            GorillaTagger.Instance != null && GorillaTagger.Instance.headCollider != null
+                ? GorillaTagger.Instance.headCollider.transform.position
+                : (GTPlayer.Instance != null ? GTPlayer.Instance.transform.position : VRRig.LocalRig.transform.position);
+
         // Tracers
         public static void CasualTracers()
         {
@@ -6629,7 +6656,7 @@ namespace iiMenu.Mods
                 line.endColor = lineColor;
                 line.startWidth = lineWidth;
                 line.endWidth = lineWidth;
-                line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+                line.SetPosition(0, GetActiveHandPosition());
                 line.SetPosition(1, playerRig.transform.position);
             }
         }
@@ -6648,11 +6675,12 @@ namespace iiMenu.Mods
 
             Color menuColor = backgroundColor.GetCurrentColor();
 
+            Vector3 activePos = GetActivePlayerPosition();
             float distance = float.MaxValue;
             VRRig playerRig = VRRig.LocalRig;
-            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => distance > Vector3.Distance(rig.transform.position, VRRig.LocalRig.transform.position) && !rig.isLocal))
+            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => distance > Vector3.Distance(rig.transform.position, activePos) && !rig.isLocal))
             {
-                distance = Vector3.Distance(rig.transform.position, VRRig.LocalRig.transform.position);
+                distance = Vector3.Distance(rig.transform.position, activePos);
                 playerRig = rig;
             }
 
@@ -6672,7 +6700,7 @@ namespace iiMenu.Mods
                 line.endColor = lineColor;
                 line.startWidth = lineWidth;
                 line.endWidth = lineWidth;
-                line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+                line.SetPosition(0, GetActiveHandPosition());
                 line.SetPosition(1, playerRig.transform.position);
             }
         }
@@ -6716,7 +6744,7 @@ namespace iiMenu.Mods
             line.endColor = lineColor;
             line.startWidth = lineWidth;
             line.endWidth = lineWidth;
-            line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+            line.SetPosition(0, GetActiveHandPosition());
             line.SetPosition(1, masterRig.headMesh.transform.position);
         }
 
@@ -6766,7 +6794,7 @@ namespace iiMenu.Mods
                 line.endColor = lineColor;
                 line.startWidth = lineWidth;
                 line.endWidth = lineWidth;
-                line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+                line.SetPosition(0, GetActiveHandPosition());
                 line.SetPosition(1, playerRig.transform.position);
             }
         }
@@ -6807,7 +6835,7 @@ namespace iiMenu.Mods
                     line.endColor = lineColor;
                     line.startWidth = lineWidth;
                     line.endWidth = lineWidth;
-                    line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+                    line.SetPosition(0, GetActiveHandPosition());
                     line.SetPosition(1, playerRig.transform.position);
                 }
                 else if (sillyComputer.IsTargetOf(GetPlayerFromVRRig(playerRig), PhotonNetwork.LocalPlayer))
@@ -6823,7 +6851,7 @@ namespace iiMenu.Mods
                     line.endColor = lineColor;
                     line.startWidth = lineWidth;
                     line.endWidth = lineWidth;
-                    line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+                    line.SetPosition(0, GetActiveHandPosition());
                     line.SetPosition(1, playerRig.transform.position);
                 }
             }
@@ -7465,7 +7493,7 @@ namespace iiMenu.Mods
             line.endColor = lineColor;
             line.startWidth = lineWidth;
             line.endWidth = lineWidth;
-            line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+            line.SetPosition(0, GetActiveHandPosition());
             line.SetPosition(1, lucy.skullTransform != null ? lucy.skullTransform.position : lucy.transform.position);
         }
 

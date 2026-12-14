@@ -207,6 +207,7 @@ namespace iiMenu.Managers
         public Material forestMaterial;
         public Material stumpMaterial;
         private Material originalComputerMonitorMaterial;
+        private Material[] originalComputerMonitorMaterials;
         private Material originalConductScreenMaterial;
         private GameObject conductScreen;
         private Transform treeRoomRoot;
@@ -435,35 +436,16 @@ namespace iiMenu.Managers
                 }
             }
 
-            if (computerMonitor == null && Time.time >= nextMonitorSearch)
+            if ((computerMonitor == null || computerMonitorRenderer == null) && Time.time >= nextMonitorSearch)
             {
-                computerMonitor = GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/TreeRoomInteractables/GorillaComputerObject/ComputerUI/monitor/monitorScreen");
-                computerMonitorRenderer = null;
+                computerMonitorRenderer = GorillaComputer.instance != null && GorillaComputer.instance.computerScreenRenderer != null
+                    ? GorillaComputer.instance.computerScreenRenderer
+                    : GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/TreeRoomInteractables/GorillaComputerObject/ComputerUI/monitor/monitorScreen")?.GetComponent<Renderer>();
+                computerMonitor = computerMonitorRenderer != null ? computerMonitorRenderer.gameObject : null;
                 nextMonitorSearch = Time.time + 5f;
             }
 
-            if (computerMonitorRenderer == null && computerMonitor != null)
-                computerMonitorRenderer = computerMonitor.GetComponent<Renderer>();
-
-            bool failureActive = IsFailureStateActive();
-
-            if (computerMonitorRenderer != null)
-            {
-                originalComputerMonitorMaterial ??= computerMonitorRenderer.sharedMaterial;
-                if (failureActive)
-                {
-                    if (computerMonitorRenderer.sharedMaterial == BoardMaterial)
-                    {
-                        Material restore = GorillaComputer.instance != null && GorillaComputer.instance.disconnectedMaterial != null
-                            ? GorillaComputer.instance.disconnectedMaterial
-                            : originalComputerMonitorMaterial;
-                        if (restore != null)
-                            computerMonitorRenderer.sharedMaterial = restore;
-                    }
-                }
-                else if (CustomBoardsEnabled)
-                    computerMonitorRenderer.sharedMaterial = BoardMaterial;
-            }
+            SyncComputerMonitorMaterial();
 
             // The green panel under the Code of Conduct text is a plain mesh at a
             // fixed path, so it is tinted exactly like the computer monitor.
@@ -642,6 +624,8 @@ namespace iiMenu.Managers
         {
             FrameProfiler.Begin("Board.Late");
 
+            SyncComputerMonitorMaterial();
+
             if (CustomBoardsEnabled && CustomBoardOrange)
             {
                 if (IsFailureStateActive())
@@ -651,6 +635,86 @@ namespace iiMenu.Managers
             }
 
             FrameProfiler.End();
+        }
+
+        private void SyncComputerMonitorMaterial()
+        {
+            if (computerMonitorRenderer == null)
+                return;
+
+            Material[] currentMats = computerMonitorRenderer.sharedMaterials;
+            if (originalComputerMonitorMaterials == null && currentMats != null && currentMats.Length > 0)
+            {
+                bool containsBoardOrFailure = false;
+                Material discMat = GorillaComputer.instance != null ? GorillaComputer.instance.disconnectedMaterial : null;
+                Material wrongMat = GorillaComputer.instance != null ? GorillaComputer.instance.wrongVersionMaterial : null;
+                for (int i = 0; i < currentMats.Length; i++)
+                {
+                    Material m = currentMats[i];
+                    if (m == null || m == BoardMaterial || m == discMat || m == wrongMat)
+                    {
+                        containsBoardOrFailure = true;
+                        break;
+                    }
+                }
+                if (!containsBoardOrFailure)
+                {
+                    originalComputerMonitorMaterials = (Material[])currentMats.Clone();
+                    originalComputerMonitorMaterial ??= currentMats[0];
+                }
+            }
+
+            if (IsFailureStateActive())
+            {
+                Material restore = GorillaComputer.instance != null && GorillaComputer.instance.disconnectedMaterial != null
+                    ? GorillaComputer.instance.disconnectedMaterial
+                    : originalComputerMonitorMaterial;
+                if (restore != null && currentMats != null && currentMats.Length > 0)
+                {
+                    bool needsRestore = false;
+                    for (int i = 0; i < currentMats.Length; i++)
+                    {
+                        if (currentMats[i] == BoardMaterial)
+                        {
+                            needsRestore = true;
+                            break;
+                        }
+                    }
+                    if (needsRestore)
+                    {
+                        Material[] failedMats = new Material[currentMats.Length];
+                        for (int i = 0; i < failedMats.Length; i++)
+                            failedMats[i] = restore;
+                        computerMonitorRenderer.sharedMaterials = failedMats;
+                    }
+                }
+                return;
+            }
+
+            if (CustomBoardsEnabled)
+            {
+                if (currentMats != null && currentMats.Length > 0)
+                {
+                    bool allBoard = true;
+                    for (int i = 0; i < currentMats.Length; i++)
+                    {
+                        if (currentMats[i] != BoardMaterial)
+                        {
+                            allBoard = false;
+                            break;
+                        }
+                    }
+                    if (!allBoard)
+                    {
+                        Material[] tinted = new Material[currentMats.Length];
+                        for (int i = 0; i < tinted.Length; i++)
+                            tinted[i] = BoardMaterial;
+                        computerMonitorRenderer.sharedMaterials = tinted;
+                    }
+                }
+                else if (computerMonitorRenderer.sharedMaterial != BoardMaterial)
+                    computerMonitorRenderer.sharedMaterial = BoardMaterial;
+            }
         }
 
         private static bool IsFailureStateActive()
@@ -874,6 +938,15 @@ namespace iiMenu.Managers
                 foreach (Renderer renderer in sceneRenderers)
                 {
                     if (renderer == null || renderer.GetComponent<TMP_Text>() != null)
+                        continue;
+
+                    if (instance != null && instance.computerMonitor != null && renderer.gameObject == instance.computerMonitor)
+                        continue;
+
+                    if (GorillaComputer.instance != null && renderer.transform.IsChildOf(GorillaComputer.instance.transform))
+                        continue;
+
+                    if (renderer.GetComponentInParent<GorillaComputerTerminal>() != null)
                         continue;
 
                     if (!ScreenNames.Contains(NormalizedName(renderer.transform)))
@@ -1227,8 +1300,13 @@ namespace iiMenu.Managers
 
         private void RestoreOriginalBoardScreens()
         {
-            if (computerMonitorRenderer != null && originalComputerMonitorMaterial != null)
-                computerMonitorRenderer.sharedMaterial = originalComputerMonitorMaterial;
+            if (computerMonitorRenderer != null)
+            {
+                if (originalComputerMonitorMaterials != null && originalComputerMonitorMaterials.Length > 0)
+                    computerMonitorRenderer.sharedMaterials = originalComputerMonitorMaterials;
+                else if (originalComputerMonitorMaterial != null)
+                    computerMonitorRenderer.sharedMaterial = originalComputerMonitorMaterial;
+            }
 
             if (conductScreenRenderer != null && originalConductScreenMaterial != null)
                 conductScreenRenderer.sharedMaterial = originalConductScreenMaterial;

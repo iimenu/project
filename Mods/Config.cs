@@ -256,7 +256,7 @@ namespace iiMenu.Mods
                 string filePath = Path.Combine(ConfigsFolder, $"{safeName}.txt");
                 File.WriteAllText(filePath, content);
                 Settings.LoadPreferencesFromText(content);
-                VRRig.LocalRig.PlayHandTapLocal(50, rightHand, 0.4f);
+                Menu.Main.PlayLocalTap(50, rightHand, 0.4f);
                 NotificationManager.SendNotification($"<color=grey>[</color><color=green>CONFIG</color><color=grey>]</color> Downloaded & applied {name}!");
             }
             catch (Exception ex)
