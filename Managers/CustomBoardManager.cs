@@ -270,7 +270,6 @@ namespace iiMenu.Managers
                         temp.ScreenBG_AbandonPartyAndSoloJoin = BoardMaterial;
                         temp.ScreenBG_AlreadyInRoom = BoardMaterial;
                         temp.ScreenBG_ChangingGameModeSoloJoin = BoardMaterial;
-                        temp.ScreenBG_Error = BoardMaterial;
                         temp.ScreenBG_InPrivateRoom = BoardMaterial;
                         temp.ScreenBG_LeaveRoomAndGroupJoin = BoardMaterial;
                         temp.ScreenBG_LeaveRoomAndSoloJoin = BoardMaterial;
@@ -446,10 +445,23 @@ namespace iiMenu.Managers
             if (computerMonitorRenderer == null && computerMonitor != null)
                 computerMonitorRenderer = computerMonitor.GetComponent<Renderer>();
 
+            bool failureActive = IsFailureStateActive();
+
             if (computerMonitorRenderer != null)
             {
                 originalComputerMonitorMaterial ??= computerMonitorRenderer.sharedMaterial;
-                if (CustomBoardsEnabled)
+                if (failureActive)
+                {
+                    if (computerMonitorRenderer.sharedMaterial == BoardMaterial)
+                    {
+                        Material restore = GorillaComputer.instance != null && GorillaComputer.instance.disconnectedMaterial != null
+                            ? GorillaComputer.instance.disconnectedMaterial
+                            : originalComputerMonitorMaterial;
+                        if (restore != null)
+                            computerMonitorRenderer.sharedMaterial = restore;
+                    }
+                }
+                else if (CustomBoardsEnabled)
                     computerMonitorRenderer.sharedMaterial = BoardMaterial;
             }
 
@@ -598,7 +610,7 @@ namespace iiMenu.Managers
             {
                 EnsureBoardSurfaces();
 
-                bool tintSurfaces = CustomBoardsEnabled && CustomBoardOrange;
+                bool tintSurfaces = CustomBoardsEnabled && CustomBoardOrange && !IsFailureStateActive();
 
                 TintKnownScreens(tintSurfaces);
 
@@ -631,9 +643,31 @@ namespace iiMenu.Managers
             FrameProfiler.Begin("Board.Late");
 
             if (CustomBoardsEnabled && CustomBoardOrange)
-                ForceKnownScreens();
+            {
+                if (IsFailureStateActive())
+                    TintKnownScreens(false);
+                else
+                    ForceKnownScreens();
+            }
 
             FrameProfiler.End();
+        }
+
+        private static bool IsFailureStateActive()
+        {
+            try
+            {
+                GorillaComputer computer = GorillaComputer.instance;
+                if (computer == null)
+                    return false;
+                return !string.IsNullOrEmpty(computer.generalFailureText) ||
+                       (computer.screenText != null && computer.screenText.failedState) ||
+                       (computer.functionSelectText != null && computer.functionSelectText.failedState);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static readonly HashSet<string> loggedObjectBoardFailures = new HashSet<string>();

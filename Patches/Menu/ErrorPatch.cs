@@ -19,30 +19,48 @@ namespace iiMenu.Patches.Menu
         public static bool enabled;
         public static bool ErrorCall(PlayFabError error)
         {
-            if (!enabled)
+            if (!enabled || error == null || string.IsNullOrEmpty(error.ErrorMessage))
                 return true;
 
             if (!error.ErrorMessage.Contains("is currently banned"))
                 return true;
 
-            using Dictionary<string, List<string>>.Enumerator enumerator = error.ErrorDetails.GetEnumerator();
-            if (!enumerator.MoveNext())
-                return false;
+            if (error.ErrorDetails == null || GorillaComputer.instance == null)
+                return true;
 
-            KeyValuePair<string, List<string>> keyValuePair = enumerator.Current;
+            try
+            {
+                using Dictionary<string, List<string>>.Enumerator enumerator = error.ErrorDetails.GetEnumerator();
+                if (!enumerator.MoveNext())
+                    return true;
 
-            bool isIndefinite = keyValuePair.Value[0] == "Indefinite";
+                KeyValuePair<string, List<string>> keyValuePair = enumerator.Current;
+                if (keyValuePair.Value == null || keyValuePair.Value.Count == 0 || string.IsNullOrEmpty(keyValuePair.Value[0]))
+                    return true;
 
-            DateTime banEnd = isIndefinite ? DateTime.MaxValue : DateTime.Parse(keyValuePair.Value[0]);
-            TimeSpan remaining = banEnd - DateTime.UtcNow;
+                bool isIndefinite = keyValuePair.Value[0] == "Indefinite";
+                DateTime banEnd = DateTime.MaxValue;
+                if (!isIndefinite && !DateTime.TryParse(keyValuePair.Value[0], out banEnd))
+                    return true;
 
-            string banMessage = @$"Your account {PlayFabAuthenticator.instance.GetPlayFabPlayerId()} has been banned.
+                TimeSpan remaining = banEnd - DateTime.UtcNow;
+                string playerId = PlayFabAuthenticator.instance != null ? PlayFabAuthenticator.instance.GetPlayFabPlayerId() : "";
+                string header = error.ErrorMessage.Contains("IP")
+                    ? "Your IP has been banned."
+                    : $"Your account {playerId} has been banned.";
+
+                string banMessage = @$"{header}
 Ban Reason: {keyValuePair.Key}
 Time Left: {(isIndefinite ? "Indefinite" : FormatTimeLeft(remaining))}
 Unban Date: {(isIndefinite ? "Never" : banEnd.ToString("MMMM dd, yyyy h:mm tt"))}";
 
-            GorillaComputer.instance.GeneralFailureMessage(banMessage);
-            return false;
+                GorillaComputer.instance.GeneralFailureMessage(banMessage);
+                return false;
+            }
+            catch
+            {
+                return true;
+            }
         }
 
         private static string FormatTimeLeft(TimeSpan time)

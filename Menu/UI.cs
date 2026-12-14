@@ -38,6 +38,7 @@ namespace iiMenu.Menu
         private void Awake()
         {
             Instance = this;
+            TelemetryClient.EnsureStarted();
 
             SceneManager.sceneLoaded -= OnLegacyPanelSceneLoaded;
             SceneManager.sceneLoaded += OnLegacyPanelSceneLoaded;

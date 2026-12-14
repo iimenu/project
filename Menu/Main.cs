@@ -89,14 +89,18 @@ namespace iiMenu.Menu
             InitializeFonts();
             activeFont = AgencyFB;
 
-            NetworkSystem.Instance.OnJoinedRoomEvent += OnJoinRoom;
-            NetworkSystem.Instance.OnReturnedToSinglePlayer += OnLeaveRoom;
-            NetworkSystem.Instance.OnMasterClientSwitchedEvent += OnMasterClientSwitch;
+            NetworkSystem ns = NetworkSystem.Instance;
+            if (ns != null)
+            {
+                ns.OnJoinedRoomEvent += OnJoinRoom;
+                ns.OnReturnedToSinglePlayer += OnLeaveRoom;
+                ns.OnMasterClientSwitchedEvent += OnMasterClientSwitch;
+                ns.OnPlayerJoined += OnPlayerJoin;
+                ns.OnPlayerLeft += OnPlayerLeave;
+            }
 
             WalkSimCursorPatch.Install();
 
-            NetworkSystem.Instance.OnPlayerJoined += OnPlayerJoin;
-            NetworkSystem.Instance.OnPlayerLeft += OnPlayerLeave;
             OnMenuClosed += ThrowableMenuManager.OnMenuClosed;
             OnMenuClosed += DestroyPCBackground;
 
@@ -108,11 +112,7 @@ namespace iiMenu.Menu
 
             fullModAmount ??= Buttons.buttons.SelectMany(list => list).ToArray().Length;
 
-            TelemetryObject = GameObject.Find("iiMenu_Telemetry") ?? new GameObject("iiMenu_Telemetry");
-            DontDestroyOnLoad(TelemetryObject);
-
-            if (TelemetryClient.Enabled && TelemetryObject.GetComponent<TelemetryClient>() == null)
-                TelemetryObject.AddComponent<TelemetryClient>();
+            TelemetryClient.EnsureStarted();
 
             try
             {

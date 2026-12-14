@@ -6691,7 +6691,8 @@ exit 0";
                 Safety.watchdogIntervalIndex.ToString(),
                 (Safety.visualizePressRadius ? "1" : "0"),
                 Safety.micGateHoldIndex.ToString(),
-                PrefsFormatVersion.ToString()
+                PrefsFormatVersion.ToString(),
+                (SoundboardManager.RigAudio ? "1" : "0")
             };
 
             string settingstext = string.Join(seperator, settings);
@@ -7038,9 +7039,12 @@ exit 0";
                     Safety.micGateHoldIndex = GetPreferenceInt(data, 77, 2) - 1;
                     Safety.ChangeMicGateHoldTime();
 
+                    if (data.Length > 79) SoundboardManager.RigAudio = data[79] != "0";
+
                     SoundboardManager.ApplySettings();
                     try
                     {
+                        Buttons.GetIndex("Soundboard Output").overlapText = $"Soundboard Output <color=grey>[</color><color=green>{(SoundboardManager.RigAudio ? "Rig" : "Speakers")}</color><color=grey>]</color>";
                         Buttons.GetIndex("Soundboard Local Volume").overlapText = $"Soundboard Local Volume <color=grey>[</color><color=green>{Mathf.RoundToInt(SoundboardManager.LocalVolume * 100)}%</color><color=grey>]</color>";
                         Buttons.GetIndex("Soundboard Mic Volume").overlapText = $"Soundboard Mic Volume <color=grey>[</color><color=green>{Mathf.RoundToInt(SoundboardManager.MicVolume * 100)}%</color><color=grey>]</color>";
                     }

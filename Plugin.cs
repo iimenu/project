@@ -17,6 +17,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Console = System.Console;
 
 namespace iiMenu
@@ -28,34 +29,6 @@ namespace iiMenu
         public static Plugin instance;
         public static ManualLogSource PluginLogger => instance?.Logger;
         public static bool FirstLaunch;
-
-        /// <summary>
-        /// One-time data migration: renames the legacy directory ("iisStupidMenu") to the
-        /// current <see cref="PluginInfo.BaseDirectory"/>. Rename-only by design — if BOTH
-        /// directories exist (e.g. someone alternated legacy and Reborn builds), nothing is
-        /// merged or overwritten; both are left untouched and Reborn keeps its own.
-        /// </summary>
-        private static void MigrateLegacyBaseDirectory()
-        {
-            try
-            {
-                if (!Directory.Exists(PluginInfo.LegacyBaseDirectory))
-                    return;
-
-                if (Directory.Exists(PluginInfo.BaseDirectory))
-                {
-                    LogManager.Log($"[Migrate] Both '{PluginInfo.LegacyBaseDirectory}' and '{PluginInfo.BaseDirectory}' exist.");
-                    return;
-                }
-
-                Directory.Move(PluginInfo.LegacyBaseDirectory, PluginInfo.BaseDirectory);
-                LogManager.Log($"[Migrate] Renamed data directory '{PluginInfo.LegacyBaseDirectory}' -> '{PluginInfo.BaseDirectory}'.");
-            }
-            catch (System.Exception e)
-            {
-                LogManager.Log($"[Migrate] Failed to migrate '{PluginInfo.LegacyBaseDirectory}': {e.Message}");
-            }
-        }
 
         private void Awake()
         {
@@ -83,8 +56,6 @@ namespace iiMenu
     This is free software, and you are welcome to redistribute it under certain conditions;
     see `https://github.com/iimenu/project/GPL/REDISTRIBUTION` for details.
 ");
-
-            MigrateLegacyBaseDirectory();
 
             FirstLaunch = !Directory.Exists(PluginInfo.BaseDirectory);
 
@@ -122,12 +93,22 @@ namespace iiMenu
 
             if (File.Exists($"{PluginInfo.BaseDirectory}/iiMenu_DisableTelemetry.txt"))
                 TelemetryClient.DisableTelemetry = true;
-            
+
+            SceneManager.sceneLoaded -= OnSceneLoadedTelemetry;
+            SceneManager.sceneLoaded += OnSceneLoadedTelemetry;
+            TelemetryClient.EnsureStarted();
+
             if (GorillaTagger.Instance != null)
                 LoadMenu();
             else
                 GorillaTagger.OnPlayerSpawned(LoadMenu);
         }
+
+        private void Start() =>
+            TelemetryClient.EnsureStarted();
+
+        private static void OnSceneLoadedTelemetry(Scene scene, LoadSceneMode mode) =>
+            TelemetryClient.EnsureStarted();
 
         private void OnApplicationQuitting()
         {
@@ -138,6 +119,7 @@ namespace iiMenu
         private void OnDestroy()
         {
             Application.quitting -= OnApplicationQuitting;
+            SceneManager.sceneLoaded -= OnSceneLoadedTelemetry;
             try { TelemetryClient.Shutdown(); } catch { }
             try { IiServersManager.ShutdownForGameExit(); } catch { }
             Main.UnloadMenu();
@@ -156,6 +138,8 @@ namespace iiMenu
             Loader.AddComponent<UI>();
 
             DontDestroyOnLoad(Loader);
+
+            TelemetryClient.EnsureStarted();
 
             if (CoroutineManager.instance != null)
                 CoroutineManager.instance.StartCoroutine(iiMenu.Mods.Important.MapStateReport());

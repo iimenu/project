@@ -2397,6 +2397,61 @@ namespace iiMenu.Mods
                 VoiceManager.Get().PostProcessors.Remove("Lag");
         }
 
+        public static void ClearMicrophone(bool status)
+        {
+            ButtonInfo button = Buttons.GetIndex("Legacy Microphone");
+            if (button.enabled)
+            {
+                NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> You are using Legacy Microphone. This mod does not support using the old microphone system.");
+                button.enabled = false;
+                return;
+            }
+
+            if (status)
+            {
+                if (VoiceManager.Get().PostProcessors.ContainsKey("ClearMic"))
+                    return;
+
+                const float gateOpen = 0.02f;
+                const float gateClose = 0.008f;
+                const float targetLevel = 0.5f;
+                const float maxGain = 6f;
+
+                float envelope = 0f;
+                float agcGain = 1f;
+
+                VoiceManager.Get().PostProcessors["ClearMic"] = buffer =>
+                {
+                    for (int i = 0; i < buffer.Length; i++)
+                    {
+                        float sample = buffer[i];
+                        float abs = Mathf.Abs(sample);
+
+                        envelope = Mathf.Lerp(envelope, abs, abs > envelope ? 0.4f : 0.001f);
+
+                        float gate = envelope >= gateOpen ? 1f
+                            : envelope <= gateClose ? 0f
+                            : Mathf.InverseLerp(gateClose, gateOpen, envelope);
+
+                        float desired = Mathf.Clamp(targetLevel / Mathf.Max(envelope, 0.0001f), 1f, maxGain);
+                        agcGain = Mathf.Lerp(agcGain, desired, 0.0008f);
+
+                        float y = sample * gate * agcGain;
+
+                        if (y > 1f) y = 1f - 1f / (1f + y);
+                        else if (y < -1f) y = -1f + 1f / (1f - y);
+                        if (float.IsNaN(y) || float.IsInfinity(y)) y = 0f;
+
+                        buffer[i] = y;
+                    }
+                };
+            }
+            else
+            {
+                VoiceManager.Get().PostProcessors.Remove("ClearMic");
+            }
+        }
+
         public static void MuteMicrophone(bool mute)
         {
             if (RecorderPatch.enabled)
