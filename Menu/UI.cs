@@ -11,6 +11,7 @@ using GorillaNetworking;
 using iiMenu.Classes.Menu;
 using iiMenu.Extensions;
 using iiMenu.Managers;
+using iiMenu.Mods;
 using Photon.Pun;
 using System;
 using System.Collections.Generic;
@@ -42,6 +43,8 @@ namespace iiMenu.Menu
 
             SceneManager.sceneLoaded -= OnLegacyPanelSceneLoaded;
             SceneManager.sceneLoaded += OnLegacyPanelSceneLoaded;
+
+            RoomSystem.LeftRoomEvent += OnLeftRoom;
 
             if (File.Exists(hideGUIPath))
                 isOpen = false;
@@ -166,6 +169,20 @@ namespace iiMenu.Menu
 
         private static void OnLegacyPanelSceneLoaded(Scene scene, LoadSceneMode mode) =>
             legacyPanelsDirty = true;
+
+        private void OnLeftRoom()
+        {
+            try
+            {
+                Visuals.ClearCustomESPs();
+            }
+            catch { }
+        }
+
+        private void OnDestroy()
+        {
+            RoomSystem.LeftRoomEvent -= OnLeftRoom;
+        }
 
         private void HideLegacyLtsPanel()
         {
@@ -806,30 +823,41 @@ namespace iiMenu.Menu
                     ? textColors[1].GetCurrentColor()
                     : backgroundColor.GetCurrentColor();
 
+                var skin = MenuTheme.Selected;
+                bool customSkin = skin != ThemeId.Original;
+                bool pink = skin == ThemeId.Sakura, blue = skin == ThemeId.Hamburbur;
+                Color shell = pink ? new Color32(31,14,22,255) : blue ? new Color32(22,23,53,255) : new Color32(12,12,12,255);
+                Color key = pink ? new Color32(152,137,224,255) : blue ? new Color32(53,66,145,255) : new Color32(38,38,38,255);
+                Color ink = pink ? (Color)new Color32(255,233,190,255) : Color.white;
+                Color accent = pink ? (Color)new Color32(255,147,201,255) : blue ? (Color)new Color32(173,185,255,255) : Color.white;
+                if (customSkin) guiColor = swapGuiColorsButton?.enabled == true ? ink : accent;
+
                 if (versionLabel.color != guiColor) versionLabel.color = guiColor;
                 if (roomStatus.color != guiColor) roomStatus.color = guiColor;
                 if (arraylist.color != guiColor) arraylist.color = guiColor;
                 if (watermark.color != guiColor) watermark.color = guiColor;
 
-                bool fontChanged = activeFont != lastUiFont || activeFontStyle != lastUiFontStyle;
+                var uiFont = ThemedMenu.CurrentFont;
+                var uiStyle = customSkin ? FontStyles.Normal : activeFontStyle;
+                bool fontChanged = uiFont != lastUiFont || uiStyle != lastUiFontStyle;
                 if (fontChanged)
                 {
-                    lastUiFont = activeFont;
-                    lastUiFontStyle = activeFontStyle;
+                    lastUiFont = uiFont;
+                    lastUiFontStyle = uiStyle;
 
-                    versionLabel.SafeSetFont(activeFont);
-                    roomStatus.SafeSetFont(activeFont);
-                    arraylist.SafeSetFont(activeFont);
+                    versionLabel.SafeSetFont(uiFont);
+                    roomStatus.SafeSetFont(uiFont);
+                    arraylist.SafeSetFont(uiFont);
 
-                    versionLabel.SafeSetFontStyle(activeFontStyle);
-                    roomStatus.SafeSetFontStyle(activeFontStyle);
-                    arraylist.SafeSetFontStyle(activeFontStyle);
+                    versionLabel.SafeSetFontStyle(uiStyle);
+                    roomStatus.SafeSetFontStyle(uiStyle);
+                    arraylist.SafeSetFontStyle(uiStyle);
                 }
 
-                Color controlColor = backgroundColor.GetCurrentColor();
+                Color controlColor = customSkin ? shell : backgroundColor.GetCurrentColor();
                 if (controlBackground.color != controlColor) controlBackground.color = controlColor;
 
-                Color textColor = textColors[1].GetCurrentColor();
+                Color textColor = customSkin ? ink : textColors[1].GetCurrentColor();
                 for (int i = 0; i < textObjects.Count; i++)
                 {
                     TextMeshProUGUI textObject = textObjects[i];
@@ -839,8 +867,8 @@ namespace iiMenu.Menu
                     if (textObject.color != textColor) textObject.color = textColor;
                     if (fontChanged)
                     {
-                        textObject.SafeSetFont(activeFont);
-                        textObject.SafeSetFontStyle(activeFontStyle);
+                        textObject.SafeSetFont(uiFont);
+                        textObject.SafeSetFontStyle(uiStyle);
                     }
                 }
 
@@ -855,7 +883,7 @@ namespace iiMenu.Menu
                     watermark.transform.rotation = Quaternion.identity;
                 }
 
-                Color imageColor = buttonColors[0].GetCurrentColor();
+                Color imageColor = customSkin ? key : buttonColors[0].GetCurrentColor();
                 for (int i = 0; i < imageObjects.Count; i++)
                     if (imageObjects[i].color != imageColor) imageObjects[i].color = imageColor;
 
@@ -879,14 +907,14 @@ namespace iiMenu.Menu
                         if (textObject.color != textColor) textObject.color = textColor;
                         if (fontChanged || rebuiltDebug)
                         {
-                            textObject.SafeSetFont(activeFont);
-                            textObject.SafeSetFontStyle(activeFontStyle);
+                            textObject.SafeSetFont(uiFont);
+                            textObject.SafeSetFontStyle(uiStyle);
                         }
                     }
 
                     if (debugTitle != null)
                     {
-                        Color debugTitleColor = textColors[0].GetCurrentColor();
+                        Color debugTitleColor = customSkin ? accent : textColors[0].GetCurrentColor();
                         if (debugTitle.color != debugTitleColor) debugTitle.color = debugTitleColor;
                     }
                 }
@@ -988,8 +1016,8 @@ namespace iiMenu.Menu
                 {
                     if (advancedArraylist)
                         modListBuilder.Append(flipArraylist ?
-                            $"<mark=#{ColorToHex(backgroundColor.GetCurrentColor(i * -0.1f))}C0> {sortedModsCache[i]} </mark><mark=#{ColorToHex(buttonColors[1].GetCurrentColor(i * -0.1f))}> </mark>" :
-                            $"<mark=#{ColorToHex(buttonColors[1].GetCurrentColor(i * -0.1f))}> </mark><mark=#{ColorToHex(backgroundColor.GetCurrentColor(i * -0.1f))}C0> {sortedModsCache[i]} </mark>").Append('\n');
+                            $"<mark=#{ColorToHex(customSkin ? shell : backgroundColor.GetCurrentColor(i * -0.1f))}C0> {sortedModsCache[i]} </mark><mark=#{ColorToHex(customSkin ? accent : buttonColors[1].GetCurrentColor(i * -0.1f))}> </mark>" :
+                            $"<mark=#{ColorToHex(customSkin ? accent : buttonColors[1].GetCurrentColor(i * -0.1f))}> </mark><mark=#{ColorToHex(customSkin ? shell : backgroundColor.GetCurrentColor(i * -0.1f))}C0> {sortedModsCache[i]} </mark>").Append('\n');
                     else
                         modListBuilder.Append(sortedModsCache[i]).Append('\n');
                 }

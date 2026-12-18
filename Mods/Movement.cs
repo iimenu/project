@@ -1721,8 +1721,8 @@ namespace iiMenu.Mods
         private static List<Vector3> posArchive;
         public static Vector3[] GetAllTreeBranchPositions()
         {
-            if (posArchive != null)
-                return posArchive.ToArray();
+            if (cachedBranchPositions != null && cachedBranchPositions.Length > 0)
+                return cachedBranchPositions;
 
             posArchive = new List<Vector3>();
 
@@ -1750,6 +1750,8 @@ namespace iiMenu.Mods
             foreach (string SmallTreeTarget in SmallTreeTargets)
             {
                 GameObject TreeGroupGO = GetObject(SmallTreeTarget);
+                if (TreeGroupGO == null)
+                    continue;
 
                 for (int i = 0; i < TreeGroupGO.transform.childCount; i++)
                 {
@@ -1765,92 +1767,137 @@ namespace iiMenu.Mods
                 }
             }
 
-            return posArchive.ToArray();
+            if (posArchive.Count > 0)
+                cachedBranchPositions = posArchive.ToArray();
+            return cachedBranchPositions ?? Array.Empty<Vector3>();
         }
 
         public static Vector3 leftPos = Vector3.zero;
         public static Vector3 rightPos = Vector3.zero;
         public static bool lastOnBranch;
+        private static float autoBranchCooldown;
+
+        private static bool IsLeafHit(Collider col)
+        {
+            if (col == null)
+                return false;
+            string n = col.gameObject.name;
+            return !string.IsNullOrEmpty(n) && n.IndexOf("leaf", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool FindNextHumanBranch(Vector3 fromPos, Vector3 lookDir, Vector3 excludeBranch, out Vector3 nextBranch)
+        {
+            nextBranch = Vector3.zero;
+            Vector3[] branches = GetAllTreeBranchPositions();
+            LayerMask mask = GTPlayer.Instance.locomotionEnabledLayers;
+            float bestScore = float.MaxValue;
+            bool found = false;
+
+            if (branches != null && branches.Length > 0)
+            {
+                Vector3 castStart = fromPos + Vector3.up * 0.6f;
+                for (int i = 0; i < branches.Length; i++)
+                {
+                    Vector3 bp = branches[i];
+                    if ((bp - excludeBranch).sqrMagnitude < 0.35f)
+                        continue;
+
+                    Vector3 delta = bp - fromPos;
+                    float dist = delta.magnitude;
+                    if (dist < 1.6f || dist > 8.0f || delta.y < -3.2f || delta.y > 4.0f)
+                        continue;
+
+                    Vector3 dir = delta / dist;
+                    float dot = Vector3.Dot(dir, lookDir);
+                    if (dot < 0.2f)
+                        continue;
+
+                    if (Physics.SphereCast(castStart, 0.18f, dir, out RaycastHit hit, dist - 0.5f, mask, QueryTriggerInteraction.Ignore))
+                    {
+                        if (hit.distance > 0.7f && !IsLeafHit(hit.collider) && (hit.point - bp).sqrMagnitude > 2.25f)
+                            continue;
+                    }
+
+                    float score = dist * (1.35f - dot);
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        nextBranch = bp;
+                        found = true;
+                    }
+                }
+            }
+
+            if (!found)
+            {
+                Vector3 probeOrigin = fromPos + lookDir * 3.8f + Vector3.up * 2.2f;
+                if (Physics.SphereCast(probeOrigin, 0.45f, Vector3.down, out RaycastHit surfHit, 4.5f, mask, QueryTriggerInteraction.Ignore) &&
+                    !IsLeafHit(surfHit.collider) && surfHit.normal.y > 0.4f && (surfHit.point - fromPos).sqrMagnitude > 2.5f)
+                {
+                    nextBranch = surfHit.point;
+                    found = true;
+                }
+            }
+
+            return found;
+        }
+
         public static void AutoBranch()
         {
-            bool isOnBranch = false;
-            float branchDist = 5f;
-            float lerpTime = 0.3f;
+            if (GTPlayer.Instance == null || GorillaTagger.Instance?.rigidbody == null || GorillaTagger.Instance.headCollider == null)
+                return;
 
-            if (rightGrab)
+            if (!rightGrab)
             {
-                float dist = float.MaxValue;
-                Vector3 closeDist = Vector3.zero;
-                Vector3 compareDist = GorillaTagger.Instance.bodyCollider.transform.position;
-
-                foreach (Vector3 treeBranchPos in GetAllTreeBranchPositions())
-                {
-                    float foundDist = Vector3.Distance(compareDist, treeBranchPos);
-                    float dot = Vector3.Dot(treeBranchPos - compareDist, GorillaTagger.Instance.bodyCollider.transform.right);
-
-                    if (foundDist < dist && dot > 0)
-                    {
-                        dist = foundDist;
-                        closeDist = treeBranchPos;
-                    }
-                }
-
-                if (dist < branchDist)
-                {
-                    isOnBranch = true;
-                    rightPos = Vector3.Lerp(rightPos, closeDist, lerpTime);
-                }
-                else
-                    rightPos = Vector3.Lerp(rightPos, GorillaTagger.Instance.rightHandTransform.position, lerpTime);
-                
-                GorillaTagger.Instance.rightHandTransform.position = rightPos;
-
-                Vector3 lastFoundDist = closeDist;
-                dist = float.MaxValue;
-                closeDist = Vector3.zero;
-                compareDist = GorillaTagger.Instance.bodyCollider.transform.position;
-
-                foreach (Vector3 treeBranchPos in GetAllTreeBranchPositions())
-                {
-                    float foundDist = Vector3.Distance(compareDist, treeBranchPos);
-                    float dot = Vector3.Dot(treeBranchPos - compareDist, GorillaTagger.Instance.bodyCollider.transform.right);
-
-                    if (foundDist < dist && treeBranchPos != lastFoundDist && dot < 0)
-                    {
-                        dist = foundDist;
-                        closeDist = treeBranchPos;
-                    }
-                }
-
-                if (dist < branchDist)
-                {
-                    isOnBranch = true;
-                    leftPos = Vector3.Lerp(leftPos, closeDist, lerpTime);
-                }
-                else
-                    leftPos = Vector3.Lerp(leftPos, GorillaTagger.Instance.leftHandTransform.position, lerpTime);
-
-                GorillaTagger.Instance.leftHandTransform.position = leftPos;
-            } else
-            {
-                leftPos = GorillaTagger.Instance.leftHandTransform.position;
-                rightPos = GorillaTagger.Instance.rightHandTransform.position;
+                lastOnBranch = false;
+                return;
             }
 
-            if (isOnBranch)
-                GorillaTagger.Instance.rigidbody.linearVelocity = GTPlayer.Instance.headCollider.transform.forward * autoBranchSpeed;
+            Vector3 bodyPos = GorillaTagger.Instance.bodyCollider.transform.position;
+            Vector3 lookDir = GTPlayer.Instance.headCollider.transform.forward;
+            Vector3[] branches = GetAllTreeBranchPositions();
 
-            switch (isOnBranch)
+            float closestDist = float.MaxValue;
+            Vector3 closestBranch = Vector3.zero;
+            if (branches != null)
             {
-                case true when !lastOnBranch:
-                    UpdateClipColliders(false);
-                    break;
-                case false when lastOnBranch:
-                    UpdateClipColliders(true);
-                    break;
+                for (int i = 0; i < branches.Length; i++)
+                {
+                    float d = Vector3.Distance(bodyPos, branches[i]);
+                    if (d < closestDist)
+                    {
+                        closestDist = d;
+                        closestBranch = branches[i];
+                    }
+                }
             }
 
-            lastOnBranch = isOnBranch;
+            bool touching = GTPlayer.Instance.IsHandTouching(true) || GTPlayer.Instance.IsHandTouching(false);
+            bool groundedBelow = Physics.SphereCast(bodyPos, 0.25f, Vector3.down, out RaycastHit groundHit, 0.9f, GTPlayer.Instance.locomotionEnabledLayers, QueryTriggerInteraction.Ignore) && groundHit.normal.y > 0.35f;
+            bool onSurface = closestDist < 1.35f || touching || groundedBelow;
+
+            if (onSurface && Time.time >= autoBranchCooldown)
+            {
+                if (FindNextHumanBranch(bodyPos, lookDir, closestBranch, out Vector3 target))
+                {
+                    Vector3 delta = target - bodyPos;
+                    float horizDist = new Vector2(delta.x, delta.z).magnitude;
+                    float speed = Mathf.Max(autoBranchSpeed, 5.8f);
+                    float t = Mathf.Clamp(horizDist / speed, 0.26f, 0.65f);
+
+                    Vector3 launchVel = (delta - 0.5f * Physics.gravity * (t * t)) / t;
+                    float maxVel = Mathf.Max(speed * 1.15f, 11.5f);
+                    if (launchVel.magnitude > maxVel)
+                        launchVel = launchVel.normalized * maxVel;
+
+                    launchVel.x *= Random.Range(0.96f, 1.04f);
+                    launchVel.z *= Random.Range(0.96f, 1.04f);
+                    GorillaTagger.Instance.rigidbody.linearVelocity = launchVel;
+                    autoBranchCooldown = Time.time + Random.Range(0.24f, 0.34f);
+                }
+            }
+
+            lastOnBranch = onSurface;
         }
 
         public static void ForceTagFreeze() =>
@@ -3939,6 +3986,56 @@ namespace iiMenu.Mods
             }
         }
 
+        private static VRRig sinkingRig;
+        private static Vector3 sinkStart;
+        private static float sinkTime, sinkDepth;
+
+        public static void StartSinkingRig()
+        {
+            var rig = VRRig.LocalRig;
+            if (!rig || !rig.enabled || ghostException)
+            {
+                Buttons.GetIndex("Sinking Rig").enabled = false;
+                NotificationManager.SendNotification("Sinking Rig needs normal rig tracking first.");
+                return;
+            }
+
+            sinkingRig = rig;
+            sinkStart = rig.transform.position;
+            sinkDepth = 1.8f * (rig.scaleFactor > 0f ? rig.scaleFactor : 1f);
+            sinkTime = Time.unscaledTime;
+            rig.enabled = false;
+        }
+
+        public static void SinkingRig()
+        {
+            if (!sinkingRig || sinkingRig != VRRig.LocalRig || sinkingRig.enabled || invisMonke || ghostMonke)
+            {
+                ResetSinkingRig();
+                return;
+            }
+
+            float progress = Mathf.SmoothStep(0f, 1f, (Time.unscaledTime - sinkTime) / 4f);
+            sinkingRig.transform.position = sinkStart + Vector3.down * (progress * sinkDepth);
+        }
+
+        public static void StopSinkingRig()
+        {
+            var rig = sinkingRig;
+            sinkingRig = null;
+            if (!rig || rig.enabled || invisMonke) return;
+
+            rig.transform.position = sinkStart;
+            if (!ghostMonke && !ghostException) rig.enabled = true;
+        }
+
+        internal static void ResetSinkingRig()
+        {
+            StopSinkingRig();
+            var button = Buttons.GetIndex("Sinking Rig");
+            if (button != null) button.enabled = false;
+        }
+
         public static void EnableFloatingRig() =>
             offsetH = VRRig.LocalRig.head.trackingPositionOffset;
 
@@ -4738,9 +4835,9 @@ namespace iiMenu.Mods
 
         public static float worldScale = 1f;
 
-        private static int worldScaleCycle;
+        internal static int worldScaleCycle = 4;
         private static readonly float[] worldScaleAmounts = { 0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f };
-        private static readonly string[] worldScaleNames = { "0.1x", "0.25x", "0.5x", "0.75x", "1.0x", "1.25x", "1.5x", "2.0x", "2.5x", "3.0x" };
+        internal static readonly string[] worldScaleNames = { "0.1x", "0.25x", "0.5x", "0.75x", "1.0x", "1.25x", "1.5x", "2.0x", "2.5x", "3.0x" };
 
         public static void WorldScale()
         {
@@ -7318,6 +7415,1393 @@ namespace iiMenu.Mods
         {
             iceSkateVelocity = Vector3.zero;
             icePrevInitialized = false;
+        }
+
+        public static bool pathfinderAutoStop = true;
+        public static bool followPathfinder;
+        private static bool pathfinderActive;
+        private static bool pathfinderArrived;
+        private static VRRig pathfinderTargetRig;
+        private static Vector3 pathfinderPoint;
+        private static Vector3 pathfinderPos;
+        private static Vector3 pathfinderNormal = Vector3.up;
+        private static Vector3 pathfinderAirVel;
+        private static float pathfinderWalkPhase;
+        private static float pathfinderNextSolve;
+        private static int pathfinderWaypointIndex;
+        private static readonly List<Vector3> pathfinderPoints = new List<Vector3>();
+        private static readonly List<Vector3> pathfinderNormals = new List<Vector3>();
+        private static Vector3 pathfinderLastMoveDir = Vector3.forward;
+        private static float pathfinderCommittedUntil;
+        public static bool hidePathfinderLaser;
+        private static LineRenderer pathfinderLine;
+        private static bool tagBotActive;
+        private static VRRig tagBotTarget;
+        private static Vector3 tagBotEvadeGoal;
+        private static float tagBotNextEvadePick;
+        private static float tagBotLastTagTime;
+        private static readonly List<VRRig> tagBotTaggers = new List<VRRig>();
+        private static readonly List<VRRig> tagBotUntagged = new List<VRRig>();
+        private static readonly Dictionary<VRRig, Vector3> tagBotPrevPos = new Dictionary<VRRig, Vector3>();
+        private static readonly Dictionary<VRRig, Vector3> tagBotVel = new Dictionary<VRRig, Vector3>();
+        private static float tagBotVelLastTime;
+
+        private static void UpdateTagBotVelocities()
+        {
+            float now = Time.time;
+            float dt = now - tagBotVelLastTime;
+            if (dt < 0.02f || VRRigCache.ActiveRigs == null)
+                return;
+            tagBotVelLastTime = now;
+
+            foreach (VRRig r in VRRigCache.ActiveRigs)
+            {
+                if (r == null || r.IsLocal())
+                    continue;
+                Vector3 pos = r.transform.position;
+                if (tagBotPrevPos.TryGetValue(r, out Vector3 prev))
+                {
+                    Vector3 instVel = (pos - prev) / Mathf.Max(dt, 0.02f);
+                    if (instVel.sqrMagnitude > 400f)
+                        instVel = Vector3.zero;
+                    tagBotVel[r] = tagBotVel.TryGetValue(r, out Vector3 oldV)
+                        ? Vector3.Lerp(oldV, instVel, 0.35f)
+                        : instVel;
+                }
+                tagBotPrevPos[r] = pos;
+            }
+        }
+
+        private static Vector3 GetRigVelocity(VRRig rig) =>
+            rig != null && tagBotVel.TryGetValue(rig, out Vector3 v) ? v : Vector3.zero;
+
+        private static bool IsCommittedPathThreatened()
+        {
+            if (tagBotTaggers.Count == 0 || pathfinderPoints.Count == 0)
+                return false;
+
+            int end = Mathf.Min(pathfinderPoints.Count, pathfinderWaypointIndex + 6);
+            for (int t = 0; t < tagBotTaggers.Count; t++)
+            {
+                VRRig tr = tagBotTaggers[t];
+                Vector3 tp = tr.transform.position;
+                Vector3 tv = GetRigVelocity(tr);
+                Vector3 pred = tp + tv * 0.55f;
+
+                if (Vector3.Distance(pathfinderPos, tp) < 6.2f || Vector3.Distance(pathfinderPos, pred) < 5.5f)
+                    return true;
+
+                for (int i = pathfinderWaypointIndex; i < end; i++)
+                {
+                    Vector3 wp = pathfinderPoints[i];
+                    if (Vector3.Distance(wp, tp) < 4.5f || Vector3.Distance(wp, pred) < 4.2f)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        public static void PathfinderTag()
+        {
+            if (VRRig.LocalRig == null || GTPlayer.Instance == null || !PhotonNetwork.InRoom)
+            {
+                if (tagBotActive)
+                    DisablePathfinderTag();
+                return;
+            }
+
+            if (GorillaGameManager.instance == null || GorillaGameManager.instance.GameType() == GorillaGameModes.GameModeType.Casual)
+            {
+                ButtonInfo btn = Buttons.GetIndex("Pathfinder Tag");
+                if (btn != null) btn.enabled = false;
+                tagBotActive = false;
+                tagBotTarget = null;
+                FinishPathfinder(false);
+                NotificationManager.SendNotification("<color=grey>[</color><color=red>PATHFINDER</color><color=grey>]</color> Pathfinder Tag cannot be used in Casual!");
+                Main.ReloadMenu();
+                return;
+            }
+
+            if (!tagBotActive)
+            {
+                if (pathfinderActive)
+                    FinishPathfinder(false);
+
+                tagBotActive = true;
+                tagBotTarget = null;
+                tagBotNextEvadePick = 0f;
+                pathfinderActive = true;
+                pathfinderArrived = false;
+                pathfinderTargetRig = null;
+                lockTarget = null;
+                gunLocked = false;
+                pathfinderPos = VRRig.LocalRig.transform.position;
+                pathfinderLastSafePos = pathfinderPos;
+                pathfinderStuckCheckPos = pathfinderPos;
+                pathfinderStuckTimer = 0f;
+                pathfinderCommittedUntil = 0f;
+                pathfinderNormal = Vector3.up;
+                pathfinderAirVel = GorillaTagger.Instance != null && GorillaTagger.Instance.rigidbody != null
+                    ? GorillaTagger.Instance.rigidbody.linearVelocity
+                    : Vector3.zero;
+                pathfinderWalkPhase = 0f;
+                pathfinderNextSolve = 0f;
+                VRRig.LocalRig.enabled = false;
+            }
+
+            VRRig.LocalRig.enabled = false;
+            UpdateTagBotVelocities();
+
+            tagBotTaggers.Clear();
+            tagBotUntagged.Clear();
+            foreach (VRRig r in VRRigCache.ActiveRigs)
+            {
+                if (r == null || r.IsLocal())
+                    continue;
+                if (r.IsTagged())
+                    tagBotTaggers.Add(r);
+                else
+                    tagBotUntagged.Add(r);
+            }
+
+            if (VRRig.LocalRig.IsTagged())
+            {
+                if (tagBotTarget != null && (!RigUtilities.IsUsableRig(tagBotTarget) || tagBotTarget.IsLocal() || tagBotTarget.IsTagged()))
+                    tagBotTarget = null;
+
+                if (tagBotTarget == null)
+                    tagBotTarget = SelectFurthestFromTaggersTarget();
+                else
+                {
+                    foreach (VRRig u in tagBotUntagged)
+                    {
+                        if (Vector3.Distance(pathfinderPos, u.transform.position) < 2.6f && Vector3.Distance(pathfinderPos, tagBotTarget.transform.position) > 6.5f)
+                        {
+                            tagBotTarget = u;
+                            break;
+                        }
+                    }
+                }
+
+                if (tagBotTarget == null)
+                {
+                    VRRig.LocalRig.transform.position = pathfinderPos;
+                    if (pathfinderLine != null)
+                        pathfinderLine.gameObject.SetActive(false);
+                    return;
+                }
+
+                Vector3 targetPos = tagBotTarget.transform.position;
+                float distToTarget = Vector3.Distance(pathfinderPos, targetPos);
+                float leadTime = Mathf.Clamp(distToTarget / 12f, 0f, 0.55f);
+                Vector3 goal = targetPos + GetRigVelocity(tagBotTarget) * leadTime;
+
+                bool finished = pathfinderPoints.Count == 0 || pathfinderWaypointIndex >= pathfinderPoints.Count - 1;
+                bool targetShifted = Vector3.Distance(goal, pathfinderLastSolvedGoal) > 2.4f;
+                if (finished || (Time.time >= pathfinderNextSolve && (Time.time >= pathfinderCommittedUntil || targetShifted)))
+                {
+                    pathfinderNextSolve = Time.time + 0.55f;
+                    pathfinderCommittedUntil = Time.time + 1.1f;
+                    pathfinderLastSolvedGoal = goal;
+                    SolvePathfinderPath(pathfinderPos, goal, false);
+                }
+
+                StepPathfinderRig(goal, null);
+                DrawPathfinderLine();
+
+                if (distToTarget <= 1.65f)
+                {
+                    if (VRRig.LocalRig.rightHand != null && VRRig.LocalRig.rightHand.rigTarget != null)
+                        VRRig.LocalRig.rightHand.rigTarget.position = targetPos;
+                    if (VRRig.LocalRig.leftHand != null && VRRig.LocalRig.leftHand.rigTarget != null)
+                        VRRig.LocalRig.leftHand.rigTarget.position = targetPos;
+
+                    if (Time.time >= tagBotLastTagTime + 0.15f)
+                    {
+                        Advantages.ReportTag(tagBotTarget);
+                        tagBotLastTagTime = Time.time;
+                    }
+                }
+            }
+            else
+            {
+                tagBotTarget = null;
+                if (tagBotTaggers.Count == 0)
+                {
+                    VRRig.LocalRig.transform.position = pathfinderPos;
+                    if (pathfinderLine != null)
+                        pathfinderLine.gameObject.SetActive(false);
+                    return;
+                }
+
+                VRRig nearestTagger = null;
+                float nearestTaggerDist = float.MaxValue;
+                float nearestToGoal = float.MaxValue;
+                for (int i = 0; i < tagBotTaggers.Count; i++)
+                {
+                    Vector3 tp = tagBotTaggers[i].transform.position;
+                    float dSelf = Vector3.Distance(pathfinderPos, tp);
+                    if (dSelf < nearestTaggerDist)
+                    {
+                        nearestTaggerDist = dSelf;
+                        nearestTagger = tagBotTaggers[i];
+                    }
+                    float dGoal = Vector3.Distance(tagBotEvadeGoal, tp);
+                    if (dGoal < nearestToGoal) nearestToGoal = dGoal;
+                }
+
+                bool goalReached = Vector3.Distance(pathfinderPos, tagBotEvadeGoal) < 1.6f;
+                bool pathThreatened = IsCommittedPathThreatened();
+
+                if (tagBotEvadeGoal == Vector3.zero || goalReached || nearestToGoal < 6.0f || (Time.time >= tagBotNextEvadePick && pathThreatened))
+                {
+                    tagBotNextEvadePick = Time.time + 0.9f;
+                    tagBotEvadeGoal = PickBestEvadePoint(pathfinderPos, tagBotTaggers);
+                    pathfinderNextSolve = 0f;
+                    pathfinderCommittedUntil = 0f;
+                }
+
+                if (pathfinderPoints.Count == 0 || pathfinderWaypointIndex >= pathfinderPoints.Count - 1 || (Time.time >= pathfinderNextSolve && (pathThreatened || Time.time >= pathfinderCommittedUntil)))
+                {
+                    pathfinderNextSolve = Time.time + 0.65f;
+                    pathfinderCommittedUntil = Time.time + 1.6f;
+                    pathfinderLastSolvedGoal = tagBotEvadeGoal;
+                    SolvePathfinderPath(pathfinderPos, tagBotEvadeGoal, true);
+                }
+
+                Vector3 glanceThreat = nearestTagger != null && nearestTaggerDist < 4.5f ? nearestTagger.transform.position : Vector3.zero;
+                StepPathfinderRig(tagBotEvadeGoal, glanceThreat != Vector3.zero ? (Vector3?)glanceThreat : null);
+                DrawPathfinderLine();
+            }
+        }
+
+        public static void DisablePathfinderTag()
+        {
+            tagBotActive = false;
+            tagBotTarget = null;
+            tagBotEvadeGoal = Vector3.zero;
+            FinishPathfinder(followPathfinder);
+        }
+
+        private static VRRig SelectFurthestFromTaggersTarget()
+        {
+            var taggers = new List<VRRig>();
+            var untagged = new List<VRRig>();
+
+            foreach (VRRig r in VRRigCache.ActiveRigs)
+            {
+                if (r == null || r.IsLocal()) continue;
+                if (r.IsTagged())
+                    taggers.Add(r);
+                else
+                    untagged.Add(r);
+            }
+
+            if (untagged.Count == 0)
+                return null;
+
+            if (taggers.Count == 0 && VRRig.LocalRig != null)
+                taggers.Add(VRRig.LocalRig);
+
+            VRRig best = null;
+            float bestMinDist = -1f;
+
+            for (int i = 0; i < untagged.Count; i++)
+            {
+                VRRig candidate = untagged[i];
+                float minDist = float.MaxValue;
+                for (int t = 0; t < taggers.Count; t++)
+                {
+                    float d = Vector3.Distance(candidate.transform.position, taggers[t].transform.position);
+                    if (d < minDist)
+                        minDist = d;
+                }
+
+                if (minDist > bestMinDist)
+                {
+                    bestMinDist = minDist;
+                    best = candidate;
+                }
+            }
+
+            return best;
+        }
+
+        private static Vector3 PickBestEvadePoint(Vector3 origin, List<VRRig> taggers)
+        {
+            LayerMask mask = GTPlayer.Instance.locomotionEnabledLayers;
+            Vector3 bestPoint = origin;
+            float bestScore = float.NegativeInfinity;
+
+            Vector3 fleeAvg = Vector3.zero;
+            for (int i = 0; i < taggers.Count; i++)
+            {
+                Vector3 away = origin - taggers[i].transform.position;
+                float d = Mathf.Max(away.magnitude, 0.5f);
+                fleeAvg += away / (d * d);
+            }
+            if (fleeAvg.sqrMagnitude > 0.001f)
+                fleeAvg.Normalize();
+            else
+                fleeAvg = Vector3.forward;
+
+            for (int i = 0; i < 12; i++)
+            {
+                float angle = i * (Mathf.PI * 2f / 12f);
+                Vector3 dir = i == 0
+                    ? fleeAvg
+                    : new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+
+                float dist = (i % 2 == 0) ? 14f : 10f;
+                float yBoost = (i % 2 == 0) ? 4.5f : 0.8f;
+                Vector3 probe = origin + dir * dist + Vector3.up * yBoost;
+
+                Vector3 candidate = FindNearestSurfaceFast(probe, Vector3.down, 4.0f, mask, out RaycastHit hit)
+                    ? hit.point + hit.normal * 0.4f
+                    : Vector3.zero;
+                if (candidate == Vector3.zero)
+                    continue;
+
+                if (Physics.Raycast(origin, (candidate - origin).normalized, out RaycastHit block, 1.5f, mask) && block.distance < 0.8f)
+                    continue;
+
+                float minTaggerDist = float.MaxValue;
+                float pathDanger = 0f;
+                Vector3 mid = Vector3.Lerp(origin, candidate, 0.45f);
+
+                for (int t = 0; t < taggers.Count; t++)
+                {
+                    Vector3 tp = taggers[t].transform.position + GetRigVelocity(taggers[t]) * 0.55f;
+                    float dCand = Vector3.Distance(candidate, tp);
+                    if (dCand < minTaggerDist) minTaggerDist = dCand;
+
+                    float dMid = Vector3.Distance(mid, tp);
+                    if (dMid < 6.5f)
+                        pathDanger += (6.5f - dMid) * 1.5f;
+                }
+
+                float heightBonus = Mathf.Clamp((candidate.y - origin.y) * 0.42f, -1.5f, 4.5f);
+                float routeSkillBonus = hit.normal.y < 0.82f ? 1.4f : 0f;
+                float score = minTaggerDist + heightBonus + routeSkillBonus - pathDanger;
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestPoint = candidate;
+                }
+            }
+
+            cachedBranchPositions ??= GetAllTreeBranchPositions();
+            if (cachedBranchPositions != null)
+            {
+                for (int b = 0; b < cachedBranchPositions.Length; b += 3)
+                {
+                    Vector3 bp = cachedBranchPositions[b];
+                    float dOrigin = Vector3.Distance(origin, bp);
+                    if (dOrigin < 4.5f || dOrigin > 18f)
+                        continue;
+                    float minTd = float.MaxValue;
+                    for (int t = 0; t < taggers.Count; t++)
+                    {
+                        float d = Vector3.Distance(bp, taggers[t].transform.position + GetRigVelocity(taggers[t]) * 0.5f);
+                        if (d < minTd) minTd = d;
+                    }
+                    float score = minTd + Mathf.Clamp((bp.y - origin.y) * 0.45f, -1f, 5f) + 1.6f;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestPoint = bp + Vector3.up * 0.35f;
+                    }
+                }
+            }
+
+            return bestPoint == origin && taggers.Count > 0 ? origin + fleeAvg * 6f : bestPoint;
+        }
+
+        public static void PathfinderGun()
+        {
+            if (GetGunInput(false))
+            {
+                var gunData = RenderGun();
+                RaycastHit ray = gunData.Ray;
+
+                if (GetGunInput(true))
+                {
+                    if (!pathfinderActive && !pathfinderArrived)
+                    {
+                        if (ray.collider != null)
+                        {
+                            VRRig hitRig = GetRigFromHit(ray);
+                            if (hitRig == null)
+                            {
+                                float bestDist = 0.7f;
+                                foreach (VRRig r in VRRigCache.ActiveRigs)
+                                {
+                                    if (r == null || r.IsLocal()) continue;
+                                    float d = Vector3.Distance(ray.point, r.transform.position);
+                                    if (d < bestDist)
+                                    {
+                                        bestDist = d;
+                                        hitRig = r;
+                                    }
+                                }
+                            }
+
+                            if (hitRig != null && !hitRig.IsLocal())
+                            {
+                                pathfinderTargetRig = hitRig;
+                                pathfinderPoint = hitRig.transform.position;
+                                lockTarget = hitRig;
+                                gunLocked = true;
+                            }
+                            else
+                            {
+                                pathfinderTargetRig = null;
+                                pathfinderPoint = ray.point;
+                                lockTarget = null;
+                                gunLocked = false;
+                            }
+
+                            pathfinderActive = true;
+                            pathfinderArrived = false;
+                            pathfinderPos = VRRig.LocalRig.transform.position;
+                pathfinderLastSafePos = pathfinderPos;
+                            pathfinderStuckCheckPos = pathfinderPos;
+                            pathfinderStuckTimer = 0f;
+                            pathfinderNormal = Vector3.up;
+                            pathfinderAirVel = GorillaTagger.Instance != null && GorillaTagger.Instance.rigidbody != null
+                                ? GorillaTagger.Instance.rigidbody.linearVelocity
+                                : Vector3.zero;
+                            pathfinderWalkPhase = 0f;
+                            pathfinderNextSolve = 0f;
+                            VRRig.LocalRig.enabled = false;
+                        }
+                    }
+
+                    if (pathfinderActive)
+                    {
+                        VRRig.LocalRig.enabled = false;
+                        if (pathfinderTargetRig != null && !RigUtilities.IsUsableRig(pathfinderTargetRig))
+                        {
+                            FinishPathfinder(true);
+                            return;
+                        }
+
+                        Vector3 goal = pathfinderTargetRig != null ? pathfinderTargetRig.transform.position : pathfinderPoint;
+                        float solveInterval = pathfinderTargetRig != null ? 0.5f : 0.75f;
+
+                        bool needSolve = pathfinderPoints.Count == 0 || pathfinderWaypointIndex >= pathfinderPoints.Count - 1;
+                        if (!needSolve && Time.time >= pathfinderNextSolve)
+                            needSolve = pathfinderTargetRig != null && Vector3.Distance(goal, pathfinderLastSolvedGoal) > 2.2f;
+
+                        if (needSolve)
+                        {
+                            pathfinderNextSolve = Time.time + solveInterval;
+                            pathfinderLastSolvedGoal = goal;
+                            SolvePathfinderPath(pathfinderPos, goal, false);
+                        }
+
+                        StepPathfinderRig(goal, null);
+                        if (pathfinderAutoStop && Vector3.Distance(pathfinderPos, goal) <= 0.85f)
+                        {
+                            pathfinderArrived = true;
+                            FinishPathfinder(true);
+                            return;
+                        }
+                        DrawPathfinderLine();
+                    }
+                }
+                else
+                {
+                    pathfinderArrived = false;
+                    if (pathfinderActive)
+                        FinishPathfinder(true);
+                }
+            }
+            else
+            {
+                pathfinderArrived = false;
+                if (pathfinderActive)
+                    FinishPathfinder(true);
+            }
+        }
+
+        public static void DisablePathfinderGun() => FinishPathfinder(false);
+
+        private static void FinishPathfinder(bool teleport)
+        {
+            if (pathfinderActive)
+            {
+                Vector3 stopPos = VRRig.LocalRig != null ? VRRig.LocalRig.transform.position : pathfinderPos;
+                if (VRRig.LocalRig != null)
+                    VRRig.LocalRig.enabled = true;
+                if (teleport && GTPlayer.Instance != null)
+                {
+                    TeleportPlayer(stopPos);
+                    if (GorillaTagger.Instance != null && GorillaTagger.Instance.rigidbody != null)
+                        GorillaTagger.Instance.rigidbody.linearVelocity = Vector3.zero;
+                }
+            }
+
+            pathfinderActive = false;
+            pathfinderTargetRig = null;
+            lockTarget = null;
+            gunLocked = false;
+            pathfinderPoints.Clear();
+            pathfinderNormals.Clear();
+            if (pathfinderLine != null)
+                pathfinderLine.gameObject.SetActive(false);
+        }
+
+        private class PathNode
+        {
+            public Vector3 Pos;
+            public Vector3 Normal;
+            public Collider Surface;
+            public float G;
+            public float F;
+            public int Parent;
+        }
+
+        private static bool IsFiniteVec(Vector3 v) =>
+            float.IsFinite(v.x) && float.IsFinite(v.y) && float.IsFinite(v.z);
+
+        private static bool IsInsideMapBounds(Vector3 v) =>
+            IsFiniteVec(v) && v.y > -200f && v.y < 300f && v.sqrMagnitude < 400000f;
+
+        private static bool IsPlayableSurface(RaycastHit hit)
+        {
+            if (hit.collider == null || hit.collider.isTrigger)
+                return false;
+            if (hit.normal.y < -0.35f)
+                return false;
+            if (!IsInsideMapBounds(hit.point))
+                return false;
+
+            GameObject go = hit.collider.gameObject;
+            string n = go.name;
+            if (!string.IsNullOrEmpty(n))
+            {
+                if (n.IndexOf("Boundary", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Border", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Invisible", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Ceiling", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("Sky", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    n.IndexOf("OutOfBounds", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return false;
+            }
+
+            return true;
+        }
+
+        private static readonly Vector3[] surfaceProbeDirs =
+        {
+            Vector3.down,
+            Vector3.up,
+            Vector3.forward,
+            Vector3.back,
+            Vector3.left,
+            Vector3.right,
+            new Vector3(1f, 0f, 1f).normalized,
+            new Vector3(1f, 0f, -1f).normalized,
+            new Vector3(-1f, 0f, 1f).normalized,
+            new Vector3(-1f, 0f, -1f).normalized,
+            new Vector3(0.7f, -0.7f, 0f).normalized,
+            new Vector3(-0.7f, -0.7f, 0f).normalized,
+            new Vector3(0f, -0.7f, 0.7f).normalized,
+            new Vector3(0f, -0.7f, -0.7f).normalized
+        };
+
+        private static bool FindNearestSurface(Vector3 pos, Vector3 preferDir, float maxDist, LayerMask mask, out RaycastHit bestHit)
+        {
+            bestHit = default;
+            float bestDist = float.MaxValue;
+            bool found = false;
+
+            if (preferDir.sqrMagnitude > 0.001f &&
+                Physics.Raycast(pos, preferDir.normalized, out RaycastHit prefHit, maxDist, mask) &&
+                prefHit.distance > 0.01f && IsPlayableSurface(prefHit))
+            {
+                bestHit = prefHit;
+                bestDist = prefHit.distance * 0.85f;
+                found = true;
+            }
+
+            for (int i = 0; i < surfaceProbeDirs.Length; i++)
+            {
+                if (Physics.Raycast(pos, surfaceProbeDirs[i], out RaycastHit hit, maxDist, mask) &&
+                    hit.distance > 0.01f && hit.distance < bestDist && IsPlayableSurface(hit))
+                {
+                    bestDist = hit.distance;
+                    bestHit = hit;
+                    found = true;
+                }
+            }
+
+            return found;
+        }
+
+        private static bool FindNearestSurfaceFast(Vector3 pos, Vector3 preferDir, float maxDist, LayerMask mask, out RaycastHit bestHit)
+        {
+            bestHit = default;
+            float bestDist = float.MaxValue;
+            bool found = false;
+
+            if (preferDir.sqrMagnitude > 0.001f &&
+                Physics.Raycast(pos, preferDir.normalized, out RaycastHit prefHit, maxDist, mask) &&
+                prefHit.distance > 0.01f && IsPlayableSurface(prefHit))
+            {
+                bestHit = prefHit;
+                bestDist = prefHit.distance * 0.85f;
+                found = true;
+            }
+
+            Vector3[] fastDirs = { Vector3.down, Vector3.forward, Vector3.back, Vector3.left, Vector3.right };
+            for (int i = 0; i < fastDirs.Length; i++)
+            {
+                if (Physics.Raycast(pos, fastDirs[i], out RaycastHit hit, maxDist, mask) &&
+                    hit.distance > 0.01f && hit.distance < bestDist && IsPlayableSurface(hit))
+                {
+                    bestDist = hit.distance;
+                    bestHit = hit;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        private static readonly List<PathNode> pathSolveNodes = new List<PathNode>();
+        private static readonly List<int> pathSolveOpen = new List<int>();
+        private static readonly Dictionary<long, float> pathSolveBestG = new Dictionary<long, float>();
+        private static readonly HashSet<long> pathSolveClosed = new HashSet<long>();
+        private static readonly Vector3[] pathSolveDirs = new Vector3[11];
+
+        private static void SolvePathfinderPath(Vector3 start, Vector3 goal, bool avoidTaggers = false)
+        {
+            pathfinderPoints.Clear();
+            pathfinderNormals.Clear();
+            pathfinderWaypointIndex = 0;
+
+            LayerMask mask = GTPlayer.Instance.locomotionEnabledLayers;
+            Vector3 startPos = SnapPointToSurface(start, pathfinderNormal, mask, out Vector3 startNorm);
+
+            const float cellSize = 1.4f;
+            const int maxExpansions = 200;
+
+            pathSolveNodes.Clear();
+            pathSolveOpen.Clear();
+            pathSolveBestG.Clear();
+            pathSolveClosed.Clear();
+
+            pathSolveNodes.Add(new PathNode { Pos = startPos, Normal = startNorm, Surface = null, G = 0f, F = Vector3.Distance(startPos, goal), Parent = -1 });
+            pathSolveOpen.Add(0);
+            pathSolveBestG[QuantizeNode(startPos, cellSize)] = 0f;
+
+            int bestIdx = 0;
+            float bestGoalDist = Vector3.Distance(startPos, goal);
+
+            int expansions = 0;
+            while (pathSolveOpen.Count > 0 && expansions < maxExpansions)
+            {
+                int bestOpenPos = 0;
+                for (int i = 1; i < pathSolveOpen.Count; i++)
+                {
+                    if (pathSolveNodes[pathSolveOpen[i]].F < pathSolveNodes[pathSolveOpen[bestOpenPos]].F)
+                        bestOpenPos = i;
+                }
+
+                int currIdx = pathSolveOpen[bestOpenPos];
+                pathSolveOpen.RemoveAt(bestOpenPos);
+
+                PathNode curr = pathSolveNodes[currIdx];
+                long currKey = QuantizeNode(curr.Pos, cellSize);
+                if (!pathSolveClosed.Add(currKey))
+                    continue;
+
+                expansions++;
+
+                float distToGoal = Vector3.Distance(curr.Pos, goal);
+                if (distToGoal < bestGoalDist)
+                {
+                    bestGoalDist = distToGoal;
+                    bestIdx = currIdx;
+                }
+
+                if (distToGoal <= cellSize * 1.15f)
+                {
+                    bestIdx = currIdx;
+                    break;
+                }
+
+                Vector3 toGoal = (goal - curr.Pos).normalized;
+                Vector3 alongSurface = Vector3.ProjectOnPlane(toGoal, curr.Normal);
+                alongSurface = alongSurface.sqrMagnitude > 0.001f ? alongSurface.normalized : Vector3.up;
+                Vector3 wallUp = Vector3.ProjectOnPlane(Vector3.up, curr.Normal);
+                wallUp = wallUp.sqrMagnitude > 0.001f ? wallUp.normalized : Vector3.up;
+
+                pathSolveDirs[0] = toGoal;
+                pathSolveDirs[1] = alongSurface;
+                pathSolveDirs[2] = wallUp;
+                pathSolveDirs[3] = Vector3.forward;
+                pathSolveDirs[4] = Vector3.back;
+                pathSolveDirs[5] = Vector3.left;
+                pathSolveDirs[6] = Vector3.right;
+                pathSolveDirs[7] = Vector3.up;
+                pathSolveDirs[8] = Vector3.down;
+                pathSolveDirs[9] = Quaternion.AngleAxis(45f, Vector3.up) * alongSurface;
+                pathSolveDirs[10] = Quaternion.AngleAxis(-45f, Vector3.up) * alongSurface;
+
+                for (int d = 0; d < pathSolveDirs.Length; d++)
+                {
+                    Vector3 dir = pathSolveDirs[d];
+                    if (dir.sqrMagnitude < 0.001f) continue;
+
+                    Vector3 nextPos;
+                    Vector3 nextNorm;
+                    Collider nextSurf = null;
+                    float stepCost;
+
+                    if (Physics.Raycast(curr.Pos, dir, out RaycastHit hit, cellSize, mask) && hit.distance > 0.02f)
+                    {
+                        if (!IsPlayableSurface(hit))
+                            continue;
+
+                        if (hit.distance >= 0.3f)
+                        {
+                            nextNorm = hit.normal;
+                            nextPos = hit.point + hit.normal * 0.4f;
+                            nextSurf = hit.collider;
+                            stepCost = Vector3.Distance(curr.Pos, nextPos) + 0.06f;
+                        }
+                        else
+                        {
+                            Vector3 slide = Vector3.ProjectOnPlane(toGoal, hit.normal);
+                            if (slide.sqrMagnitude < 0.001f)
+                                slide = Vector3.ProjectOnPlane(Vector3.up, hit.normal);
+                            if (slide.sqrMagnitude < 0.001f)
+                                continue;
+                            slide.Normalize();
+                            if (Physics.Raycast(curr.Pos, slide, out RaycastHit slideHit, cellSize, mask) && slideHit.distance > 0.02f)
+                            {
+                                if (slideHit.distance < 0.25f || !IsPlayableSurface(slideHit)) continue;
+                                nextPos = slideHit.point + slideHit.normal * 0.4f;
+                                nextNorm = slideHit.normal;
+                                nextSurf = slideHit.collider;
+                            }
+                            else
+                            {
+                                Vector3 probe = curr.Pos + slide * cellSize;
+                                if (!FindNearestSurfaceFast(probe, -hit.normal, 1.55f, mask, out RaycastHit snapHit))
+                                    continue;
+                                nextPos = snapHit.point + snapHit.normal * 0.4f;
+                                nextNorm = snapHit.normal;
+                                nextSurf = snapHit.collider;
+                            }
+                            stepCost = Vector3.Distance(curr.Pos, nextPos) + 0.1f;
+                        }
+                    }
+                    else
+                    {
+                        Vector3 probe = curr.Pos + dir * cellSize;
+                        if (FindNearestSurfaceFast(probe, -curr.Normal, 1.55f, mask, out RaycastHit nearHit))
+                        {
+                            nextNorm = nearHit.normal;
+                            nextPos = nearHit.point + nearHit.normal * 0.4f;
+                            nextSurf = nearHit.collider;
+                            if (Vector3.Distance(nextPos, curr.Pos) < 0.25f)
+                                continue;
+                            stepCost = Vector3.Distance(curr.Pos, nextPos);
+                        }
+                        else if (curr.Normal.y < 0.65f)
+                        {
+                            Vector3 lipProbe = curr.Pos + Vector3.up * cellSize - curr.Normal * 0.65f;
+                            if (Physics.Raycast(lipProbe + Vector3.up * 0.6f, Vector3.down, out RaycastHit lipHit, 1.5f, mask) && IsPlayableSurface(lipHit))
+                            {
+                                nextPos = lipHit.point + lipHit.normal * 0.4f;
+                                nextNorm = lipHit.normal;
+                                nextSurf = lipHit.collider;
+                                if (Vector3.Distance(nextPos, curr.Pos) < 0.25f)
+                                    continue;
+                                stepCost = Vector3.Distance(curr.Pos, nextPos);
+                            }
+                            else
+                            {
+                                Vector3 jumpProbe = curr.Pos + dir * (cellSize * 1.45f) + Vector3.up * 0.45f;
+                                if (FindNearestSurfaceFast(jumpProbe, Vector3.down, 2.2f, mask, out RaycastHit jumpHit))
+                                {
+                                    nextPos = jumpHit.point + jumpHit.normal * 0.4f;
+                                    nextNorm = jumpHit.normal;
+                                    nextSurf = jumpHit.collider;
+                                    if (Vector3.Distance(nextPos, curr.Pos) < 0.3f)
+                                        continue;
+                                    stepCost = Vector3.Distance(curr.Pos, nextPos) + 0.35f;
+                                }
+                                else
+                                {
+                                    continue;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            Vector3 jumpProbe = curr.Pos + dir * (cellSize * 1.45f) + Vector3.up * 0.45f;
+                            if (FindNearestSurfaceFast(jumpProbe, Vector3.down, 2.2f, mask, out RaycastHit jumpHit))
+                            {
+                                nextPos = jumpHit.point + jumpHit.normal * 0.4f;
+                                nextNorm = jumpHit.normal;
+                                nextSurf = jumpHit.collider;
+                                if (Vector3.Distance(nextPos, curr.Pos) < 0.3f)
+                                    continue;
+                                stepCost = Vector3.Distance(curr.Pos, nextPos) + 0.35f;
+                            }
+                            else
+                            {
+                                continue;
+                            }
+                        }
+                    }
+
+                    if (d <= 1)
+                        stepCost = Mathf.Max(0.1f, stepCost - 0.08f);
+
+                    Vector3 stepDir = (nextPos - curr.Pos).normalized;
+                    if (currIdx == 0 && pathfinderLastMoveDir.sqrMagnitude > 0.1f && Vector3.Dot(stepDir, pathfinderLastMoveDir) > 0.45f)
+                        stepCost = Mathf.Max(0.08f, stepCost - 0.14f);
+
+                    if (avoidTaggers && tagBotTaggers.Count > 0)
+                    {
+                        for (int t = 0; t < tagBotTaggers.Count; t++)
+                        {
+                            Vector3 tp = tagBotTaggers[t].transform.position + GetRigVelocity(tagBotTaggers[t]) * 0.5f;
+                            float td = Vector3.Distance(nextPos, tp);
+                            if (td < 7.5f)
+                                stepCost += (7.5f - td) * 1.45f;
+                        }
+                    }
+
+                    long key = QuantizeNode(nextPos, cellSize);
+                    if (pathSolveClosed.Contains(key))
+                        continue;
+
+                    float g = curr.G + stepCost;
+                    if (pathSolveBestG.TryGetValue(key, out float prevG) && g >= prevG)
+                        continue;
+                    pathSolveBestG[key] = g;
+
+                    float h = Vector3.Distance(nextPos, goal) * 1.1f;
+                    int nextIdx = pathSolveNodes.Count;
+                    pathSolveNodes.Add(new PathNode
+                    {
+                        Pos = nextPos,
+                        Normal = nextNorm,
+                        Surface = nextSurf,
+                        G = g,
+                        F = g + h,
+                        Parent = currIdx
+                    });
+                    pathSolveOpen.Add(nextIdx);
+                }
+            }
+
+            var reversed = new List<PathNode>();
+            int trace = bestIdx;
+            while (trace >= 0)
+            {
+                reversed.Add(pathSolveNodes[trace]);
+                trace = pathSolveNodes[trace].Parent;
+            }
+            reversed.Reverse();
+
+            for (int i = 0; i < reversed.Count; i++)
+            {
+                pathfinderPoints.Add(reversed[i].Pos);
+                pathfinderNormals.Add(reversed[i].Normal);
+            }
+
+            if (bestGoalDist <= cellSize * 1.35f)
+            {
+                Vector3 finalPt = SnapPointToSurface(goal, pathSolveNodes[bestIdx].Normal, mask, out Vector3 finalNorm);
+                pathfinderPoints.Add(finalPt);
+                pathfinderNormals.Add(finalNorm);
+            }
+
+            SmoothPathfinderPoints(mask);
+        }
+
+        private static void SmoothPathfinderPoints(LayerMask mask)
+        {
+            if (pathfinderPoints.Count <= 2)
+                return;
+
+            int anchor = 0;
+            while (anchor + 2 < pathfinderPoints.Count)
+            {
+                Vector3 a = pathfinderPoints[anchor];
+                Vector3 c = pathfinderPoints[anchor + 2];
+                Vector3 delta = c - a;
+                float dist = delta.magnitude;
+                if (dist > 0.2f && dist < 5.5f && Mathf.Abs(delta.y) < 1.6f && !Physics.SphereCast(a, 0.24f, delta / dist, out _, dist, mask, QueryTriggerInteraction.Ignore))
+                {
+                    pathfinderPoints.RemoveAt(anchor + 1);
+                    pathfinderNormals.RemoveAt(anchor + 1);
+                }
+                else
+                    anchor++;
+            }
+        }
+
+        private static long QuantizeNode(Vector3 p, float size)
+        {
+            long x = Mathf.RoundToInt(p.x / size) + 50000L;
+            long y = Mathf.RoundToInt(p.y / size) + 50000L;
+            long z = Mathf.RoundToInt(p.z / size) + 50000L;
+            return (x << 34) ^ (y << 17) ^ z;
+        }
+
+        private static Vector3 SnapPointToSurface(Vector3 pos, Vector3 fallbackNormal, LayerMask mask, out Vector3 normal)
+        {
+            if (FindNearestSurface(pos, -fallbackNormal, 1.5f, mask, out RaycastHit hit))
+            {
+                normal = hit.normal;
+                return hit.point + hit.normal * 0.4f;
+            }
+            normal = Vector3.up;
+            return pos;
+        }
+
+        private static Vector3 pathfinderStuckCheckPos;
+        private static float pathfinderStuckTimer;
+        private static Vector3 pathfinderLastSafePos;
+        private static float pathfinderJumpCooldown;
+        private static Vector3 pathfinderLastSolvedGoal;
+
+        private static void StepPathfinderRig(Vector3 goal, Vector3? glanceTarget = null)
+        {
+            VRRig rig = VRRig.LocalRig;
+            if (rig == null) return;
+
+            if (!IsInsideMapBounds(pathfinderPos))
+            {
+                pathfinderPos = IsInsideMapBounds(pathfinderLastSafePos) ? pathfinderLastSafePos : Vector3.zero;
+                pathfinderAirVel = Vector3.zero;
+                pathfinderNormal = Vector3.up;
+            }
+
+            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            LayerMask mask = GTPlayer.Instance.locomotionEnabledLayers;
+
+            Vector3 waypoint = pathfinderWaypointIndex < pathfinderPoints.Count
+                ? pathfinderPoints[pathfinderWaypointIndex]
+                : goal;
+
+            while (Vector3.Distance(pathfinderPos, waypoint) < 0.7f && pathfinderWaypointIndex < pathfinderPoints.Count - 1)
+            {
+                pathfinderWaypointIndex++;
+                waypoint = pathfinderPoints[pathfinderWaypointIndex];
+            }
+
+            if (pathfinderWaypointIndex + 1 < pathfinderPoints.Count)
+            {
+                Vector3 nextWp = pathfinderPoints[pathfinderWaypointIndex + 1];
+                if (Vector3.Distance(pathfinderPos, nextWp) < Vector3.Distance(pathfinderPos, waypoint))
+                {
+                    pathfinderWaypointIndex++;
+                    waypoint = nextWp;
+                }
+            }
+
+            Vector3 toTarget = waypoint - pathfinderPos;
+            float remaining = toTarget.magnitude;
+            if (remaining < 0.08f)
+            {
+                rig.transform.position = pathfinderPos;
+                return;
+            }
+
+            Vector3 rawDir = toTarget / remaining;
+            Vector3 horizDir = new Vector3(rawDir.x, 0f, rawDir.z);
+            Vector3 desiredNormal = pathfinderNormal;
+            Vector3 surfaceAnchor = pathfinderPos;
+            bool hasSurfaceAnchor = false;
+            bool grounded = false;
+
+            bool climbingUp = rawDir.y > 0.25f || (goal.y - pathfinderPos.y) > 0.9f;
+            Vector3 wallProbeDir = horizDir.sqrMagnitude > 0.001f ? horizDir.normalized : -pathfinderNormal;
+
+            bool leavingWall = pathfinderNormal.y < 0.7f && Vector3.Dot(rawDir, pathfinderNormal) > 0.25f;
+
+            if (Physics.Raycast(pathfinderPos, rawDir, out RaycastHit directHit, 0.95f, mask) && directHit.distance > 0.01f && IsPlayableSurface(directHit))
+            {
+                desiredNormal = directHit.normal;
+                surfaceAnchor = directHit.point + directHit.normal * 0.4f;
+                hasSurfaceAnchor = true;
+                grounded = true;
+            }
+            else if (climbingUp && Physics.Raycast(pathfinderPos, wallProbeDir, out RaycastHit sideWallHit, 1.05f, mask) && sideWallHit.distance > 0.01f && IsPlayableSurface(sideWallHit))
+            {
+                desiredNormal = sideWallHit.normal;
+                surfaceAnchor = sideWallHit.point + sideWallHit.normal * 0.4f;
+                hasSurfaceAnchor = true;
+                grounded = true;
+            }
+            else if (climbingUp && !leavingWall && FindNearestSurface(pathfinderPos, -pathfinderNormal, 1.05f, mask, out RaycastHit climbHit) && climbHit.normal.y < 0.7f)
+            {
+                desiredNormal = climbHit.normal;
+                surfaceAnchor = climbHit.point + climbHit.normal * 0.4f;
+                hasSurfaceAnchor = true;
+                grounded = true;
+            }
+            else if (!leavingWall && Physics.Raycast(pathfinderPos, -pathfinderNormal, out RaycastHit surfHit, 1.25f, mask) && surfHit.distance > 0.01f && IsPlayableSurface(surfHit))
+            {
+                desiredNormal = surfHit.normal;
+                surfaceAnchor = surfHit.point + surfHit.normal * 0.4f;
+                hasSurfaceAnchor = true;
+                grounded = true;
+            }
+            else if (pathfinderNormal.y < 0.65f &&
+                     Physics.Raycast(pathfinderPos + rawDir * 0.55f + Vector3.up * 0.55f, Vector3.down, out RaycastHit ledgeHit, 1.15f, mask) &&
+                     ledgeHit.distance > 0.01f && ledgeHit.normal.y > 0.65f && IsPlayableSurface(ledgeHit))
+            {
+                desiredNormal = ledgeHit.normal;
+                surfaceAnchor = ledgeHit.point + ledgeHit.normal * 0.4f;
+                hasSurfaceAnchor = true;
+                grounded = true;
+            }
+            else if (!leavingWall && pathfinderNormal.y < 0.65f &&
+                     Physics.Raycast(pathfinderPos + pathfinderNormal * 0.25f + rawDir * 0.55f, (-pathfinderNormal + Vector3.down).normalized, out RaycastHit cornerHit, 1.35f, mask) &&
+                     cornerHit.distance > 0.01f && IsPlayableSurface(cornerHit))
+            {
+                desiredNormal = cornerHit.normal;
+                surfaceAnchor = cornerHit.point + cornerHit.normal * 0.4f;
+                hasSurfaceAnchor = true;
+                grounded = true;
+            }
+            else if (Physics.Raycast(pathfinderPos + Vector3.up * 0.3f, Vector3.down, out RaycastHit floorHit, 1.25f, mask) && floorHit.distance > 0.01f && IsPlayableSurface(floorHit))
+            {
+                desiredNormal = floorHit.normal;
+                surfaceAnchor = floorHit.point + floorHit.normal * 0.4f;
+                hasSurfaceAnchor = true;
+                grounded = true;
+            }
+            else if (!leavingWall && FindNearestSurface(pathfinderPos, Vector3.down, 1.15f, mask, out RaycastHit nearHit))
+            {
+                desiredNormal = nearHit.normal;
+                surfaceAnchor = nearHit.point + nearHit.normal * 0.4f;
+                hasSurfaceAnchor = true;
+                grounded = true;
+            }
+
+            if (grounded)
+            {
+                if (IsInsideMapBounds(pathfinderPos))
+                    pathfinderLastSafePos = pathfinderPos;
+                pathfinderAirVel = Vector3.zero;
+                pathfinderNormal = Vector3.Slerp(pathfinderNormal, desiredNormal, dt * 14f).normalized;
+
+                if (hasSurfaceAnchor)
+                    pathfinderPos += Vector3.Project(surfaceAnchor - pathfinderPos, desiredNormal) * Mathf.Clamp01(dt * 14f);
+
+                Vector3 moveDir = (desiredNormal.y < 0.7f && Vector3.Dot(rawDir, desiredNormal) > 0.25f)
+                    ? rawDir
+                    : Vector3.ProjectOnPlane(rawDir, desiredNormal);
+                if (moveDir.sqrMagnitude < 0.01f)
+                    moveDir = Vector3.ProjectOnPlane((goal - pathfinderPos), desiredNormal);
+                if (moveDir.sqrMagnitude < 0.01f && climbingUp)
+                    moveDir = Vector3.ProjectOnPlane(Vector3.up, desiredNormal);
+                if (moveDir.sqrMagnitude < 0.001f)
+                    moveDir = rawDir;
+                else
+                    moveDir.Normalize();
+
+                pathfinderWalkPhase += dt * 10f;
+                pathfinderLastMoveDir = moveDir;
+                float moveStep = Mathf.Min(6.0f * dt, Mathf.Max(remaining, 0.25f));
+                bool needStepHop = Time.time >= pathfinderJumpCooldown && desiredNormal.y > 0.7f &&
+                    ((waypoint.y - pathfinderPos.y > 0.4f && waypoint.y - pathfinderPos.y < 2.2f) ||
+                     !Physics.Raycast(pathfinderPos + moveDir * 0.65f, -pathfinderNormal, 1.35f, mask));
+                if (needStepHop)
+                {
+                    pathfinderJumpCooldown = Time.time + 0.55f;
+                    pathfinderAirVel = moveDir * 4.8f + Vector3.up * 4.4f;
+                    pathfinderPos += pathfinderAirVel * dt;
+                    grounded = false;
+                }
+                else
+                {
+                    if (Physics.Raycast(pathfinderPos, moveDir, out RaycastHit blockHit, moveStep + 0.18f, mask) && blockHit.distance > 0.01f)
+                    {
+                        desiredNormal = blockHit.normal;
+                        Vector3 slide = Vector3.ProjectOnPlane(rawDir, blockHit.normal);
+                        if (slide.sqrMagnitude < 0.01f)
+                            slide = Vector3.ProjectOnPlane(Vector3.up, blockHit.normal);
+                        if (slide.sqrMagnitude > 0.001f)
+                            moveDir = slide.normalized;
+                        if (blockHit.distance < 0.28f)
+                            pathfinderPos = blockHit.point + blockHit.normal * 0.38f;
+                    }
+                    pathfinderPos += moveDir * moveStep;
+                }
+
+                pathfinderStuckTimer += dt;
+                if (pathfinderStuckTimer >= 0.35f)
+                {
+                    if (Vector3.Distance(pathfinderPos, pathfinderStuckCheckPos) < 0.22f && remaining > 0.6f)
+                    {
+                        pathfinderPos += (desiredNormal * 0.25f + Vector3.up * 0.25f + rawDir * 0.2f);
+                        pathfinderNextSolve = 0f;
+                    }
+                    pathfinderStuckCheckPos = pathfinderPos;
+                    pathfinderStuckTimer = 0f;
+                }
+            }
+            else
+            {
+                pathfinderNormal = Vector3.Slerp(pathfinderNormal, Vector3.up, dt * 6f).normalized;
+                pathfinderAirVel += Physics.gravity * dt;
+                if (pathfinderAirVel.magnitude > 35f)
+                    pathfinderAirVel = pathfinderAirVel.normalized * 35f;
+
+                Vector3 horizDesired = new Vector3(rawDir.x, 0f, rawDir.z);
+                if (horizDesired.sqrMagnitude > 0.001f)
+                {
+                    horizDesired = horizDesired.normalized * 4.2f;
+                    pathfinderAirVel.x = Mathf.Lerp(pathfinderAirVel.x, horizDesired.x, dt * 2.5f);
+                    pathfinderAirVel.z = Mathf.Lerp(pathfinderAirVel.z, horizDesired.z, dt * 2.5f);
+                }
+
+                Vector3 disp = pathfinderAirVel * dt;
+                float dispMag = disp.magnitude;
+                if (dispMag > 0.0001f && Physics.Raycast(pathfinderPos, disp / dispMag, out RaycastHit landHit, dispMag + 0.38f, mask) && landHit.distance > 0.01f)
+                {
+                    pathfinderPos = landHit.point + landHit.normal * 0.4f;
+                    pathfinderNormal = landHit.normal;
+                    pathfinderAirVel = Vector3.zero;
+                    grounded = true;
+                }
+                else
+                {
+                    pathfinderPos += disp;
+                }
+            }
+
+            float strideBounce = grounded ? Mathf.Abs(Mathf.Sin(pathfinderWalkPhase)) * 0.08f : 0f;
+            Vector3 forward = Vector3.ProjectOnPlane(rawDir, pathfinderNormal);
+            if (forward.sqrMagnitude < 0.001f)
+                forward = Vector3.ProjectOnPlane(Vector3.up, pathfinderNormal);
+            if (forward.sqrMagnitude < 0.001f)
+                forward = Vector3.ProjectOnPlane(rig.transform.forward, pathfinderNormal);
+            if (forward.sqrMagnitude < 0.001f)
+                forward = Vector3.forward;
+            forward.Normalize();
+
+            Quaternion targetRot = Quaternion.LookRotation(forward, pathfinderNormal);
+            rig.transform.rotation = Quaternion.Slerp(rig.transform.rotation, targetRot, dt * 12f);
+            rig.transform.position = pathfinderPos + pathfinderNormal * strideBounce;
+
+            if (rig.head != null && rig.head.rigTarget != null)
+            {
+                int lookIdx = Mathf.Min(pathfinderWaypointIndex + 2, Mathf.Max(0, pathfinderPoints.Count - 1));
+                Vector3 lookAtPos = pathfinderPoints.Count > 0 ? pathfinderPoints[lookIdx] : goal;
+                if (glanceTarget.HasValue && Mathf.Sin(Time.time * 3.5f) > 0.65f)
+                    lookAtPos = glanceTarget.Value;
+
+                Vector3 toLook = lookAtPos - rig.head.rigTarget.position;
+                Quaternion headLook = toLook.sqrMagnitude > 0.001f
+                    ? Quaternion.LookRotation(toLook.normalized, pathfinderNormal)
+                    : targetRot;
+                rig.head.rigTarget.rotation = Quaternion.Slerp(rig.head.rigTarget.rotation, headLook, dt * 12f);
+            }
+
+            Vector3 right = Vector3.Cross(pathfinderNormal, forward).normalized;
+            PlaceGorillaHand(rig.leftHand, pathfinderPos, forward, -right, pathfinderNormal, targetRot, pathfinderWalkPhase, mask);
+            PlaceGorillaHand(rig.rightHand, pathfinderPos, forward, right, pathfinderNormal, targetRot, pathfinderWalkPhase + Mathf.PI, mask);
+
+            if (followPathfinder && GorillaTagger.Instance != null && GorillaTagger.Instance.bodyCollider != null && IsInsideMapBounds(rig.transform.position))
+            {
+                Vector3 delta = rig.transform.position - GorillaTagger.Instance.bodyCollider.transform.position;
+                if (IsFiniteVec(delta) && delta.sqrMagnitude < 2500f)
+                    GorillaTagger.Instance.transform.position += delta;
+                if (GorillaTagger.Instance.rigidbody != null)
+                    GorillaTagger.Instance.rigidbody.linearVelocity = Vector3.zero;
+            }
+        }
+
+        private static void PlaceGorillaHand(VRMap hand, Vector3 bodyPos, Vector3 forward, Vector3 side, Vector3 normal, Quaternion rot, float phase, LayerMask mask)
+        {
+            if (hand == null || hand.rigTarget == null) return;
+            float swing = Mathf.Sin(phase);
+            float lift = Mathf.Max(0f, Mathf.Cos(phase)) * 0.16f;
+            Vector3 probeOrigin = bodyPos + side * 0.28f + forward * (0.24f + swing * 0.25f) + normal * 0.25f;
+
+            Vector3 handPos;
+            if (Physics.Raycast(probeOrigin, -normal, out RaycastHit hit, 1.1f, mask))
+                handPos = hit.point + hit.normal * (0.04f + lift);
+            else
+                handPos = bodyPos + side * 0.28f + forward * (0.24f + swing * 0.25f) - normal * (0.28f - lift);
+
+            hand.rigTarget.position = Vector3.Lerp(hand.rigTarget.position, handPos, Time.deltaTime * 22f);
+            hand.rigTarget.rotation = rot;
+        }
+
+        private static void DrawPathfinderLine()
+        {
+            if (hidePathfinderLaser || pathfinderPoints.Count < 2)
+            {
+                if (pathfinderLine != null)
+                    pathfinderLine.gameObject.SetActive(false);
+                return;
+            }
+
+            if (pathfinderLine == null)
+            {
+                GameObject obj = new GameObject("iiMenu_PathfinderLine");
+                pathfinderLine = obj.AddComponent<LineRenderer>();
+                Shader shader = Shader.Find("GUI/Text Shader") ?? Shader.Find("Sprites/Default");
+                if (shader != null)
+                    pathfinderLine.material = new Material(shader);
+                pathfinderLine.startWidth = 0.03f;
+                pathfinderLine.endWidth = 0.03f;
+                pathfinderLine.numCapVertices = 4;
+                pathfinderLine.numCornerVertices = 4;
+                pathfinderLine.useWorldSpace = true;
+            }
+
+            pathfinderLine.gameObject.SetActive(true);
+            pathfinderLine.positionCount = pathfinderPoints.Count;
+            for (int i = 0; i < pathfinderPoints.Count; i++)
+                pathfinderLine.SetPosition(i, pathfinderPoints[i]);
+
+            int keyCount = Mathf.Min(8, pathfinderNormals.Count);
+            GradientColorKey[] colorKeys = new GradientColorKey[keyCount];
+            GradientAlphaKey[] alphaKeys = { new GradientAlphaKey(0.95f, 0f), new GradientAlphaKey(0.95f, 1f) };
+
+            for (int i = 0; i < keyCount; i++)
+            {
+                int idx = keyCount == 1 ? 0 : Mathf.RoundToInt((float)i / (keyCount - 1) * (pathfinderNormals.Count - 1));
+                float slope = Vector3.Angle(Vector3.up, pathfinderNormals[idx]);
+                Color c;
+                if (slope < 22f)
+                    c = new Color(0.1f, 0.95f, 0.55f);
+                else if (slope < 60f)
+                    c = new Color(1f, 0.78f, 0.1f);
+                else
+                    c = new Color(1f, 0.2f, 0.55f);
+
+                float t = keyCount == 1 ? 0f : (float)i / (keyCount - 1);
+                colorKeys[i] = new GradientColorKey(c, t);
+            }
+
+            Gradient gradient = new Gradient();
+            gradient.SetKeys(colorKeys, alphaKeys);
+            pathfinderLine.colorGradient = gradient;
+        }
+
+        private static Vector3[] cachedBranchPositions;
+        private static bool branchHelperWasAirborne;
+        private static float branchHelperDampCooldown;
+
+        public static void BranchHelper()
+        {
+            if (GTPlayer.Instance == null || GorillaTagger.Instance?.rigidbody == null)
+                return;
+
+            Rigidbody rb = GorillaTagger.Instance.rigidbody;
+            bool touching = GTPlayer.Instance.IsHandTouching(true) || GTPlayer.Instance.IsHandTouching(false);
+
+            if (touching)
+            {
+                if (branchHelperWasAirborne && Time.time > branchHelperDampCooldown)
+                {
+                    Vector3 v = rb.linearVelocity;
+                    if (v.y > 0.2f && GorillaTagger.Instance.bodyCollider.transform.position.y > 2.2f)
+                    {
+                        rb.linearVelocity = new Vector3(v.x, v.y * 0.65f, v.z);
+                        branchHelperDampCooldown = Time.time + 0.35f;
+                    }
+                }
+                branchHelperWasAirborne = false;
+                return;
+            }
+
+            branchHelperWasAirborne = true;
+            if (rb.linearVelocity.y > -0.45f)
+                return;
+
+            Vector3 bodyPos = GorillaTagger.Instance.bodyCollider.transform.position;
+            Vector3 lHand = ControllerUtilities.GetTrueLeftHand().position;
+            Vector3 rHand = ControllerUtilities.GetTrueRightHand().position;
+            Vector3 midHand = (lHand + rHand) * 0.5f;
+
+            Vector3 targetPoint = Vector3.zero;
+            float bestHoriz = 1.15f;
+            bool found = false;
+
+            Vector3[] branches = GetAllTreeBranchPositions();
+            if (branches != null)
+            {
+                for (int i = 0; i < branches.Length; i++)
+                {
+                    Vector3 bp = branches[i];
+                    float dy = midHand.y - bp.y;
+                    if (dy < -0.15f || dy > 1.05f)
+                        continue;
+
+                    float hx = bp.x - midHand.x;
+                    float hz = bp.z - midHand.z;
+                    float hDist = Mathf.Sqrt(hx * hx + hz * hz);
+                    if (hDist > 0.18f && hDist < bestHoriz)
+                    {
+                        bestHoriz = hDist;
+                        targetPoint = bp;
+                        found = true;
+                    }
+                }
+            }
+
+            if (!found && bodyPos.y > 2.2f)
+            {
+                LayerMask mask = GTPlayer.Instance.locomotionEnabledLayers;
+                if (Physics.SphereCast(midHand + Vector3.up * 0.1f, 0.35f, Vector3.down, out RaycastHit hit, 1.05f, mask, QueryTriggerInteraction.Ignore) &&
+                    !IsLeafHit(hit.collider) && hit.normal.y > 0.45f && hit.point.y > 2.0f)
+                {
+                    targetPoint = hit.point;
+                    found = true;
+                }
+            }
+
+            if (found)
+            {
+                Vector3 horizDelta = new Vector3(targetPoint.x - midHand.x, 0f, targetPoint.z - midHand.z);
+                float mag = horizDelta.magnitude;
+                if (mag > 0.16f)
+                {
+                    float strength = Mathf.Lerp(2.4f, 4.8f, Mathf.Clamp01(mag / 1.1f));
+                    rb.AddForce((horizDelta / mag) * strength, ForceMode.Acceleration);
+                }
+            }
+        }
+
+        public static void LucioWallAssist()
+        {
+            if (GTPlayer.Instance == null || GorillaTagger.Instance?.rigidbody == null)
+                return;
+            if (!leftGrab && !rightGrab)
+                return;
+
+            Vector3 vel = GorillaTagger.Instance.rigidbody.linearVelocity;
+            if (vel.sqrMagnitude < 4.8f)
+                return;
+
+            LayerMask mask = GTPlayer.Instance.locomotionEnabledLayers;
+            Vector3 handPos = rightGrab ? ControllerUtilities.GetTrueRightHand().position : ControllerUtilities.GetTrueLeftHand().position;
+            Vector3 probeDir = -GTPlayer.Instance.lastHitInfoHand.normal;
+            if (probeDir.sqrMagnitude < 0.1f)
+                probeDir = Vector3.Cross(vel, Vector3.up).normalized;
+
+            if (Physics.Raycast(handPos, probeDir, out RaycastHit hit, 0.4f, mask, QueryTriggerInteraction.Ignore) && Mathf.Abs(hit.normal.y) < 0.6f)
+            {
+                GorillaTagger.Instance.rigidbody.AddForce(hit.normal * -3.5f - Physics.gravity * 0.45f, ForceMode.Acceleration);
+            }
         }
     }
 }

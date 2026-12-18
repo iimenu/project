@@ -14,6 +14,7 @@ namespace iiMenu.Classes.Menu
     {
         public string buttonText = "-"; // Button code name, displayed in menu if overlapText is null
         public string overlapText;      // Button text displayed on menu, overrides buttonText
+        public string id;
 
         public string[] aliases;        // Other terms a button can go by for searching, not displayed in menu
 

@@ -52,6 +52,9 @@ namespace iiMenu.Patches.Menu
 
                 VRRigLateUpdate?.Invoke();
             }
+
+            Fun.ApplyHeadGunEffects(__instance);
+            Visuals.ApplyRigESP(__instance);
         }
     }
 }

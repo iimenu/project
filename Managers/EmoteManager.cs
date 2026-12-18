@@ -15,7 +15,7 @@ namespace iiMenu.Managers
         private static AssetBundle assetBundle;
         private static bool bundleVerified;
 
-        private const string EmoteBundleUrl = "https://github.com/poopoovr/fn/releases/download/1/fn";
+        private const string EmoteBundleUrl = "https://raw.githubusercontent.com/poopoovr/iiMenu-Resources/main/fn";
         private const string EmoteBundleSha256 = "3cdfe11adabfa1745882a3151cfd1de524b9c6db95883e449b4655efe07dda75";
 
         public static void DownloadEmotes()

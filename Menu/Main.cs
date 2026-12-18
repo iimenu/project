@@ -187,8 +187,7 @@ namespace iiMenu.Menu
             }
             else
             {
-                themeType = 69;
-                Settings.ChangeMenuTheme(true);
+                Settings.SetTheme(70);
             }
 
             try
@@ -201,7 +200,7 @@ namespace iiMenu.Menu
                 $"Error with Settings.LoadPCControls() at {exc.StackTrace}: {exc.Message}");
             }
 
-            if (new DirectoryInfo(Path.Combine(GetGamePath(), PluginInfo.ClientResourcePath)).CreationTime >= DateTime.Now.AddYears(1))
+            if (new DirectoryInfo(Path.Combine(GetGamePath(), "iiMenu", "Resources", "Bundles")).CreationTime >= DateTime.Now.AddYears(1))
                 AchievementManager.UnlockAchievement(new AchievementManager.Achievement
                 {
                     name = "Veteran",
@@ -226,9 +225,10 @@ namespace iiMenu.Menu
                 
         }
 
-        private static string lastMusicTitle = "";
-        private static bool lastMusicPaused = false;
-        private static Texture2D lastMusicIcon = null;
+        private static SmtcReader.Snapshot lastMusicTrack;
+        private static TextMeshPro musicTitle, musicArtist;
+        private static Material musicPlayIcon;
+        private static float musicRefresh;
 
         private static readonly Dictionary<int, bool> leftInputs = new Dictionary<int, bool>();
         private static readonly Dictionary<int, bool> rightInputs = new Dictionary<int, bool>();
@@ -241,14 +241,24 @@ namespace iiMenu.Menu
         {
             FrameProfiler.Begin("Menu");
 
-            if (menu != null && Buttons.CurrentCategoryName == "Music Player")
+            RefreshLivePage();
+            if (menu && musicTitle && Time.unscaledTime >= musicRefresh)
             {
-                if (lastMusicTitle != Important.Title || lastMusicPaused != Important.Paused || lastMusicIcon != Important.Icon)
+                musicRefresh = Time.unscaledTime + .08f;
+                SmtcReader.ShowControls();
+                var musicTrack = SmtcReader.Current();
+                if (!ReferenceEquals(lastMusicTrack, musicTrack))
                 {
-                    lastMusicTitle = Important.Title;
-                    lastMusicPaused = Important.Paused;
-                    lastMusicIcon = Important.Icon;
-                    ReloadMenu();
+                    musicTitle.SafeSetText(musicTrack.HasData ? musicTrack.Title : "No media playing");
+                    musicArtist.SafeSetText(musicTrack.HasData ? musicTrack.Artist : "");
+                    if (musicCoverMat && (lastMusicTrack == null || lastMusicTrack.Art != musicTrack.Art))
+                    {
+                        musicCoverMat.mainTexture = Important.Icon;
+                        musicCoverMat.color = musicCoverMat.mainTexture ? Color.white : Color.black;
+                    }
+                    if (musicPlayIcon && (lastMusicTrack == null || lastMusicTrack.Paused != musicTrack.Paused))
+                        musicPlayIcon.mainTexture = RebornPanels.MusicIcon(1, musicTrack.Paused);
+                    lastMusicTrack = musicTrack;
                 }
             }
 
@@ -390,15 +400,9 @@ namespace iiMenu.Menu
                 rightInputs.Add(3, rightTrigger > 0.5f);
                 rightInputs.Add(4, rightJoystickClick);
 
-                bool qDown = Input.GetKeyDown(KeyCode.Q) || (Keyboard.current != null && Keyboard.current.qKey.wasPressedThisFrame);
                 bool qHeld = Input.GetKey(KeyCode.Q) || (Keyboard.current != null && Keyboard.current.qKey.isPressed);
 
-                if (canvasLayout && !XRSettings.isDeviceActive && qDown)
-                    pcKeyboardToggleState = !pcKeyboardToggleState;
-                if (!canvasLayout && !qHeld)
-                    pcKeyboardToggleState = false;
-                
-                bool isKeyboardCondition = (canvasLayout ? pcKeyboardToggleState : qHeld) || (inTextInput && isKeyboardPc);
+                bool isKeyboardCondition = qHeld || (inTextInput && isKeyboardPc);
                 bool buttonCondition = rightHand ? rightInputs[menuButtonIndex] : leftInputs[menuButtonIndex];
 
                 if (oneHand)
@@ -504,7 +508,6 @@ namespace iiMenu.Menu
                     if (buttonCondition && menu != null)
                     {
                         RecenterMenu();
-                        CanvasBridge.Tick();
                     }
                 }
 
@@ -630,7 +633,7 @@ namespace iiMenu.Menu
 
                 #region Menu Features
                 // Fix for long menu
-                if (longmenu && pageNumber != 0)
+                if (themed == null && longmenu && pageNumber != 0)
                 {
                     pageNumber = 0;
                     ReloadMenu();
@@ -872,14 +875,15 @@ namespace iiMenu.Menu
                     }
                 }
 
+                if (!leftJoystickClick) noticeStickHeld = false;
                 if (joystickMenu && joystickOpen)
                 {
                     Vector2 js = leftJoystick;
                     if (Time.time > joystickDelay)
                     {
-                        int lastButton = PageSize;
+                        int lastButton = NoticePending ? noticeStage + 1 : VisibleButtons;
 
-                        if (joystickMenuSearching)
+                        if (!NoticePending && !ThemeBrowser.Requested && joystickMenuSearching)
                             lastButton++;
 
                         if (js.x > 0.5f)
@@ -906,7 +910,7 @@ namespace iiMenu.Menu
 
                             joystickButtonSelected--;
                             if (joystickButtonSelected < 0)
-                                joystickButtonSelected = lastButton - 1;
+                                joystickButtonSelected = Math.Max(0, lastButton - 1);
 
                             ReloadMenu();
                             joystickDelay = Time.time + 0.2f;
@@ -917,23 +921,24 @@ namespace iiMenu.Menu
                                 Play2DAudio(LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Menu/close.ogg", "Audio/Menu/down.ogg"), buttonClickVolume / 10f);
 
                             joystickButtonSelected++;
-                            joystickButtonSelected %= lastButton;
+                            joystickButtonSelected %= Math.Max(1, lastButton);
 
                             ReloadMenu();
                             joystickDelay = Time.time + 0.2f;
                         }
 
-                        if (leftJoystickClick)
+                        if (leftJoystickClick && !noticeStickHeld && (themed == null || lastButton > 0))
                         {
+                            noticeStickHeld = NoticePending;
                             if (dynamicSounds)
                                 Play2DAudio(LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Menu/select.ogg", "Audio/Menu/select.ogg"), buttonClickVolume / 10f);
 
                             ButtonInfo button = Buttons.GetIndex(joystickSelectedButton);
-                            if (button.incremental)
+                            if (button?.incremental == true)
                                 ToggleIncremental(joystickSelectedButton, leftTrigger < 0.5f);
-                            else
+                            else if (button != null)
                                 Toggle(joystickSelectedButton, true);
-                            ReloadMenu();
+                            if (!ThemeBrowser.Requested) ReloadMenu();
                             joystickDelay = Time.time + 0.2f;
                         }
                     }
@@ -1001,7 +1006,7 @@ namespace iiMenu.Menu
                     }
                 }
 
-                if (pageScrolling)
+                if (themed == null && pageScrolling)
                 {
                     bool shouldReload = false;
                     if (pageNumber != 0)
@@ -1177,16 +1182,14 @@ namespace iiMenu.Menu
                 #region Ghostview
                 try
                 {
-                    bool isEmoting = EmoteManager.Kyle != null && Time.time < EmoteManager.emoteTime;
-
-                    if (!legacyGhostview && GhostRig == null && !isEmoting)
+                    if (!legacyGhostview && GhostRig == null)
                     {
                         GameObject ghostRigHolder = new GameObject("ghostRigHolder");
                         ghostRigHolder.SetActive(false);
 
                         GhostRig = Instantiate(VRRig.LocalRig, GTPlayer.Instance.transform.position, GTPlayer.Instance.transform.rotation, ghostRigHolder.transform);
                         GhostRig.enabled = false;
-                        GhostRig.headBodyOffset = Vector3.zero;
+                        GhostRig.headBodyOffset = VRRig.LocalRig.headBodyOffset;
                         GhostRig.gameObject.name = "GhostRig";
 
                         GhostRig.gameObject.SetActive(false);
@@ -1198,6 +1201,25 @@ namespace iiMenu.Menu
                         GhostRig.transform.Find("VR Constraints/RightArm/Right Arm IK/SlideAudio").gameObject.SetActive(false);
                         GhostRig.transform.Find("rig/body_pivot/SlideAudio").gameObject.SetActive(false);
                         GhostRig.GetComponent<OwnershipGaurd>().enabled = false;
+
+                        if (GhostRig.playerText1 != null)
+                            GhostRig.playerText1.gameObject.SetActive(false);
+                        if (GhostRig.bodyRenderer != null)
+                        {
+                            GhostRig.bodyRenderer.enabled = false;
+                            foreach (SkinnedMeshRenderer smr in GhostRig.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                            {
+                                if (smr != null && smr != GhostRig.mainSkin && smr.gameObject.name.IndexOf("gorilla", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    smr.enabled = false;
+                            }
+                        }
+
+                        foreach (Collider col in GhostRig.GetComponentsInChildren<Collider>(true))
+                            Destroy(col);
+                        foreach (Rigidbody rb in GhostRig.GetComponentsInChildren<Rigidbody>(true))
+                            Destroy(rb);
+                        foreach (Transform t in GhostRig.GetComponentsInChildren<Transform>(true))
+                            t.gameObject.layer = 2;
 
                         Visuals.FixRigMaterialESPColors(GhostRig);
 
@@ -1223,9 +1245,11 @@ namespace iiMenu.Menu
                         legacyGhostViewRight.transform.localScale = new Vector3(0.1f, 0.1f, 0.1f);
                     }
 
-                    if (((!VRRig.LocalRig.enabled && !(isEmoting && EmoteManager.rigWasEnabled)) || ghostException) && !disableGhostview && (legacyGhostview || GhostRig != null))
+                    if ((!VRRig.LocalRig.enabled || ghostException) && !disableGhostview)
                     {
-                        Color color = Buttons.GetIndex("Swap Ghostview Colors").enabled ? buttonColors[1].GetCurrentColor() : backgroundColor.GetCurrentColor();
+                        Color themeColor = Buttons.GetIndex("Swap Ghostview Colors").enabled ? buttonColors[1].GetCurrentColor() : backgroundColor.GetCurrentColor();
+                        Color color = ghostViewUseRigColor && VRRig.LocalRig != null ? VRRig.LocalRig.playerColor : themeColor;
+                        color.a = 1f;
 
                         if (legacyGhostview)
                         {
@@ -1254,11 +1278,80 @@ namespace iiMenu.Menu
                             GhostRig.gameObject.SetActive(true);
                             GhostRig.enabled = false;
 
-                            Color ghm = color;
-                            ghm.a = 0.5f;
+                            if (ghostViewStyle == 1)
+                            {
+                                if (ghostWireframe == null)
+                                    ghostWireframe = GhostRig.mainSkin.gameObject.GetComponent<Visuals.SkinnedWireframeRenderer>() ?? GhostRig.mainSkin.gameObject.AddComponent<Visuals.SkinnedWireframeRenderer>();
+                                ghostWireframe.enabled = true;
+                                if (ghostWireframe.wireframeObj != null && !ghostWireframe.wireframeObj.activeSelf)
+                                    ghostWireframe.wireframeObj.SetActive(true);
+                                ghostWireframe.Color = color;
+                                GhostRig.mainSkin.enabled = false;
+                                if (GhostRig.bodyRenderer?.faceRenderer != null)
+                                    GhostRig.bodyRenderer.faceRenderer.enabled = false;
+                            }
+                            else
+                            {
+                                if (ghostWireframe != null)
+                                {
+                                    ghostWireframe.enabled = false;
+                                    if (ghostWireframe.wireframeObj != null && ghostWireframe.wireframeObj.activeSelf)
+                                        ghostWireframe.wireframeObj.SetActive(false);
+                                }
+                                GhostRig.mainSkin.enabled = true;
+                                if (GhostRig.bodyRenderer?.faceRenderer != null)
+                                    GhostRig.bodyRenderer.faceRenderer.enabled = true;
 
-                            GhostMaterial.color = ghm;
-                            GhostRig.mainSkin.material = GhostMaterial;
+                                Material chosenMat;
+                                if (ghostViewStyle == 2)
+                                {
+                                    if (GhostTranslucentMaterial == null)
+                                        GhostTranslucentMaterial = new Material(Shader.Find("Sprites/Default"));
+
+                                    int matIdx = VRRig.LocalRig != null ? VRRig.LocalRig.setMatIndex : 0;
+                                    Material srcMat = VRRig.LocalRig != null && VRRig.LocalRig.materialsToChangeTo != null && matIdx >= 0 && matIdx < VRRig.LocalRig.materialsToChangeTo.Length
+                                        ? VRRig.LocalRig.materialsToChangeTo[matIdx]
+                                        : null;
+                                    Texture furTex = srcMat != null
+                                        ? (srcMat.HasProperty("_BaseMap") ? srcMat.GetTexture("_BaseMap") : srcMat.mainTexture)
+                                        : null;
+                                    if (GhostTranslucentMaterial.mainTexture != furTex)
+                                        GhostTranslucentMaterial.mainTexture = furTex;
+
+                                    Color furCol = (matIdx == 0 && VRRig.LocalRig != null) ? VRRig.LocalRig.playerColor : Color.white;
+                                    furCol.a = 0.72f;
+                                    GhostTranslucentMaterial.color = furCol;
+                                    chosenMat = GhostTranslucentMaterial;
+                                }
+                                else
+                                {
+                                    Color ghm = color;
+                                    ghm.a = 0.5f;
+                                    GhostMaterial.color = ghm;
+                                    chosenMat = GhostMaterial;
+                                }
+
+                                Material[] slots = GhostRig.mainSkin.sharedMaterials;
+                                if (slots != null && slots.Length > 1)
+                                {
+                                    bool needsUpdate = false;
+                                    for (int i = 0; i < slots.Length; i++)
+                                    {
+                                        if (slots[i] != chosenMat)
+                                        {
+                                            slots[i] = chosenMat;
+                                            needsUpdate = true;
+                                        }
+                                    }
+                                    if (needsUpdate)
+                                        GhostRig.mainSkin.sharedMaterials = slots;
+                                }
+                                else if (GhostRig.mainSkin.sharedMaterial != chosenMat)
+                                    GhostRig.mainSkin.sharedMaterial = chosenMat;
+
+                                if (GhostRig.bodyRenderer?.faceRenderer != null && GhostRig.bodyRenderer.faceRenderer.sharedMaterial != chosenMat)
+                                    GhostRig.bodyRenderer.faceRenderer.sharedMaterial = chosenMat;
+                            }
 
                             Transform headTr = GorillaTagger.Instance.headCollider.transform;
                             float headYaw = headTr.eulerAngles.y;
@@ -1271,46 +1364,53 @@ namespace iiMenu.Menu
                                     ghostBodyYaw = Mathf.MoveTowardsAngle(ghostBodyYaw, headYaw - Mathf.Sign(deltaYaw) * 40f, 360f * Time.deltaTime);
                             }
 
+                            float ghostScale = VRRig.LocalRig != null ? VRRig.LocalRig.scaleFactor : 1f;
                             Vector3 bodyUp = GorillaTagger.Instance.bodyCollider != null ? GorillaTagger.Instance.bodyCollider.transform.up : Vector3.up;
                             Quaternion bodyRot = Quaternion.FromToRotation(Vector3.up, bodyUp) * Quaternion.Euler(0f, ghostBodyYaw, 0f);
-                            GhostRig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
+                            Vector3 headTrackOff = GhostRig.head != null ? GhostRig.head.trackingPositionOffset : Vector3.zero;
+                            GhostRig.transform.position = headTr.position + headTr.rotation * headTrackOff * ghostScale + bodyRot * GhostRig.headBodyOffset * ghostScale;
                             GhostRig.transform.rotation = bodyRot;
 
                             if (GhostRig.head != null && GhostRig.head.rigTarget != null)
-                                GhostRig.head.rigTarget.rotation = headTr.rotation;
+                                GhostRig.head.rigTarget.SetPositionAndRotation(headTr.position + headTr.rotation * headTrackOff * ghostScale, headTr.rotation * Quaternion.Euler(GhostRig.head.trackingRotationOffset));
                             else if (GhostRig.headConstraint != null)
                                 GhostRig.headConstraint.rotation = headTr.rotation;
 
                             (Vector3 lPos, Quaternion lRot, _, _, _) = ControllerUtilities.GetTrueLeftHand();
                             (Vector3 rPos, Quaternion rRot, _, _, _) = ControllerUtilities.GetTrueRightHand();
 
+                            Quaternion lTargetRot = GhostRig.leftHand != null ? lRot * Quaternion.Euler(GhostRig.leftHand.trackingRotationOffset) : lRot;
+                            Vector3 lTargetPos = GhostRig.leftHand != null ? lPos + lTargetRot * GhostRig.leftHand.trackingPositionOffset * ghostScale : lPos;
+                            Quaternion rTargetRot = GhostRig.rightHand != null ? rRot * Quaternion.Euler(GhostRig.rightHand.trackingRotationOffset) : rRot;
+                            Vector3 rTargetPos = GhostRig.rightHand != null ? rPos + rTargetRot * GhostRig.rightHand.trackingPositionOffset * ghostScale : rPos;
+
                             if (GhostRig.leftHand != null && GhostRig.leftHand.rigTarget != null)
                             {
-                                GhostRig.leftHand.rigTarget.position = lPos;
-                                GhostRig.leftHand.rigTarget.rotation = lRot;
+                                GhostRig.leftHand.rigTarget.position = lTargetPos;
+                                GhostRig.leftHand.rigTarget.rotation = lTargetRot;
                             }
                             if (GhostRig.rightHand != null && GhostRig.rightHand.rigTarget != null)
                             {
-                                GhostRig.rightHand.rigTarget.position = rPos;
-                                GhostRig.rightHand.rigTarget.rotation = rRot;
+                                GhostRig.rightHand.rigTarget.position = rTargetPos;
+                                GhostRig.rightHand.rigTarget.rotation = rTargetRot;
                             }
 
                             if (GhostRig.leftHandTransform != null)
                             {
-                                GhostRig.leftHandTransform.position = lPos;
-                                GhostRig.leftHandTransform.rotation = lRot;
+                                GhostRig.leftHandTransform.position = lTargetPos;
+                                GhostRig.leftHandTransform.rotation = lTargetRot;
                             }
                             if (GhostRig.rightHandTransform != null)
                             {
-                                GhostRig.rightHandTransform.position = rPos;
-                                GhostRig.rightHandTransform.rotation = rRot;
+                                GhostRig.rightHandTransform.position = rTargetPos;
+                                GhostRig.rightHandTransform.rotation = rTargetRot;
                             }
 
                             GorillaIK ghostIK = GhostRig.GetComponent<GorillaIK>();
                             if (ghostIK != null)
                             {
-                                ghostIK.OverrideTargetPos(true, lPos);
-                                ghostIK.OverrideTargetPos(false, rPos);
+                                ghostIK.OverrideTargetPos(true, lTargetPos);
+                                ghostIK.OverrideTargetPos(false, rTargetPos);
                                 ghostIK.leftElbowDirection = IKPatch.DefaultLeftElbowDir;
                                 ghostIK.rightElbowDirection = IKPatch.DefaultRightElbowDir;
                                 ghostIK.lerpLeftElbowDirection = IKPatch.DefaultLeftElbowDir;
@@ -1329,6 +1429,14 @@ namespace iiMenu.Menu
                     {
                         if (GhostRig != null)
                         {
+                            if (ghostWireframe != null)
+                            {
+                                ghostWireframe.enabled = false;
+                                if (ghostWireframe.wireframeObj != null && ghostWireframe.wireframeObj.activeSelf)
+                                    ghostWireframe.wireframeObj.SetActive(false);
+                            }
+                            if (GhostRig.mainSkin != null)
+                                GhostRig.mainSkin.enabled = true;
                             GhostRig.gameObject.SetActive(false);
                             GhostRig.transform.position = Vector3.one * float.MaxValue;
                         }
@@ -1516,6 +1624,7 @@ namespace iiMenu.Menu
                 {
                     Visuals.ClearLinePool();
                     Visuals.ClearNameTagPool();
+                    Visuals.ClearArrowPool();
 
                     if (GunPointer != null)
                     {
@@ -1593,7 +1702,7 @@ namespace iiMenu.Menu
                     {
                         ButtonInfo button = categoryList[buttonIndex];
 
-                        if (!button.enabled || (button.method == null && button.postMethod == null))
+                        if (!button.enabled || (button.method == null && button.postMethod == null) || TelemetryClient.IsModDisabled(button, out _))
                             continue;
 
                         try
@@ -1716,6 +1825,7 @@ namespace iiMenu.Menu
                 LogManager.LogError($"Error with prefix at {exc.StackTrace}: {exc.Message}");
             }
 
+            if (!GunSpawned || RebornGun.PointerOnly) RebornGun.Hide();
             FrameProfiler.End();
         }
 
@@ -1729,6 +1839,8 @@ namespace iiMenu.Menu
                     try
                     {
                         ButtonInfo button = Buttons.GetIndex(buttonName);
+                        if (button == null || TelemetryClient.IsModDisabled(button, out _))
+                            continue;
                         bool _leftPrimary = leftPrimary;
                         bool _leftSecondary = leftSecondary;
                         bool _rightPrimary = rightPrimary;
@@ -1887,13 +1999,7 @@ namespace iiMenu.Menu
         private static void UpdateKeyboard()
         {
             if (VRKeyboard != null)
-            {
-                if (Vector3.Distance(VRKeyboard.transform.position, GorillaTagger.Instance.bodyCollider.transform.position) > menuScale && !leftSecondary)
-                {
-                    VRKeyboard.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
-                    VRKeyboard.transform.rotation = GorillaTagger.Instance.bodyCollider.transform.rotation;
-                }
-            }
+                KeyboardSettings.UpdatePosition(VRKeyboard);
 
             if (nextKeyboardRebuildAt >= 0f && Time.unscaledTime >= nextKeyboardRebuildAt)
             {
@@ -2104,98 +2210,149 @@ namespace iiMenu.Menu
                 KeyboardRebuildRequested();
         }
 
-        private static void AddButton(float offset, int buttonIndex, ButtonInfo method)
+        private static RebornLayout layout;
+        private static ThemedMenu themed;
+
+        private sealed class LiveRow
         {
-            if (!method.label)
+            internal ButtonInfo Method;
+            internal ThemedMenu.Row Skin;
+            internal TextMeshPro Label;
+            internal GameObject Face;
+            internal ButtonCollider Input;
+            internal string Text;
+            internal bool Enabled;
+            internal int Revision;
+
+            internal void Refresh(bool force = false)
             {
-                GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                buttonObject.layer = 2;
-
-                buttonObject.GetComponent<BoxCollider>().isTrigger = true;
-                buttonObject.transform.parent = menu.transform;
-                buttonObject.transform.rotation = Quaternion.identity;
-
-                buttonObject.transform.localScale = thinMenu ? new Vector3(0.09f, 0.9f, ButtonDistance * 0.8f) : new Vector3(0.09f, 1.3f, ButtonDistance * 0.8f);
-
-                if (longmenu && buttonIndex >= PageSize)
+                if (!Label) return;
+                string current = Method.overlapText ?? Method.buttonText;
+                if (force || Text != current)
                 {
-                    menuBackground.transform.localScale += new Vector3(0f, 0f, 0.1f);
-                    menuBackground.transform.localPosition += new Vector3(0f, 0f, -0.05f);
+                    Text = current;
+                    SetButtonLabel(this);
                 }
-                
-                buttonObject.transform.localPosition = new Vector3(0.56f, 0f, 0.28f - offset);
-                if (checkMode && buttonIndex > -1)
+                if (!force && Enabled == Method.enabled) return;
+                if (Skin != null)
                 {
-                    // The Checkbox Theorem ; TO BE THE SQUARE, YOU MUST circumvent the inconvenient menu localScale parameter
-                    // Variable calculations: (menu scale y)0.3825 / (menu scale z)0.3 = 1.275 = Y
-                    // 0.08 x Y = 0.102
-
-                    buttonObject.transform.localScale = new Vector3(0.09f, 0.102f, 0.08f);
-                    buttonObject.transform.localPosition = thinMenu ? new Vector3(0.56f, 0.399f, 0.28f - offset) : new Vector3(0.56f, 0.599f, 0.28f - offset);
+                    Enabled = Method.enabled;
+                    Skin.Refresh(Method);
+                    return;
                 }
-
-                ButtonCollider Button = buttonObject.AddComponent<ButtonCollider>();
-                Button.relatedText = method.buttonText;
-
-                if (incrementalButtons)
-                {
-                    if (method.incremental)
-                    {
-                        if (checkMode && buttonIndex > -1)
-                        {
-                            Button.incremental = true;
-                            Button.positive = false;
-
-                            RenderIncrementalText(false, offset);
-                            RenderIncrementalButton(true, offset, buttonIndex, method);
-                        } else
-                        {
-                            buttonObject.transform.localScale -= new Vector3(0f, 0.254f, 0f);
-                            Destroy(Button);
-
-                            RenderIncrementalButton(false, offset, buttonIndex, method);
-                            RenderIncrementalButton(true, offset, buttonIndex, method);
-                        }
-                    }
-                }
-
-                bool shouldSwap = swapButtonColors && buttonIndex < 0;
-
-                if (lastClickedName != method.buttonText)
-                {
-                    ColorChanger colorChanger = buttonObject.AddComponent<ColorChanger>();
-                    colorChanger.colors = buttonColors[shouldSwap ^ method.enabled ? 1 : 0];
-
-                    if (joystickMenu && buttonIndex == joystickButtonSelected)
-                    {
-                        joystickSelectedButton = method.buttonText;
-
-                        if (!colorChanger.colors.transparent)
-                        {
-                            ExtGradient gradient = colorChanger.colors.Clone();
-                            gradient.SetColor(0, Color.red);
-
-                            colorChanger.colors = gradient;
-                        }
-                    }
-                }
-                else
-                    CoroutineManager.instance.StartCoroutine(ButtonClick(buttonIndex, buttonObject.GetComponent<Renderer>()));
-
-                FollowMenuSettings(buttonObject, shouldSwap ? method.enabled : !method.enabled);
+                Enabled = Method.enabled;
+                var ink = Label.GetComponent<UIColorChanger>() ?? Label.gameObject.AddComponent<UIColorChanger>();
+                ink.colors = textColors[Enabled ? 2 : 1];
+                if (!Face) return;
+                var tint = Face.GetComponent<ColorChanger>() ?? Face.AddComponent<ColorChanger>();
+                tint.colors = buttonColors[Enabled ? 1 : 0];
+                if (shouldRound) tint.overrideTransparency = false;
             }
+        }
 
-            TextMeshPro buttonText = new GameObject
+        private static readonly List<LiveRow> liveRows = new List<LiveRow>(16);
+        private static float nextLiveRefresh;
+        private static int liveCategory, livePage, liveOffset;
+        private static ButtonInfo[] liveSource;
+        private static bool liveSearch;
+        private static int liveListHash;
+
+        private static int ListHash()
+        {
+            int hash = 17;
+            if (Buttons.CurrentCategoryName == "Enabled Mods")
             {
-                transform =
-                {
-                    parent = canvasObj.transform
-                }
-            }.AddComponent<TextMeshPro>();
+                foreach (var group in Buttons.buttons)
+                    foreach (var item in group)
+                        if (item != null && item.enabled) hash = unchecked(hash * 31 + item.buttonText.GetHashCode());
+            }
+            else if (Buttons.CurrentCategoryName == "Favorite Mods")
+                foreach (var key in favorites) hash = unchecked(hash * 31 + key.GetHashCode());
+            return hash;
+        }
 
+        private static bool SamePage => menu && !clickGUI && CurrentPrompt == null &&
+            liveCategory == Buttons.CurrentCategoryIndex && livePage == pageNumber && liveOffset == pageOffset &&
+            liveSearch == isSearching && ReferenceEquals(liveSource, Buttons.buttons[liveCategory]);
+
+        private static void RefreshLivePage()
+        {
+            if (!menu || clickGUI || CurrentPrompt != null || Time.unscaledTime < nextLiveRefresh) return;
+            nextLiveRefresh = Time.unscaledTime + .15f;
+            if (!isSearching && Buttons.CurrentCategoryName == "Players") Settings.RefreshRoster();
+            if (!isSearching && RebornLayout.IsInspection(Buttons.CurrentCategoryIndex)) Settings.RefreshInspection();
+            if (!SamePage || liveListHash != ListHash())
+            {
+                ReloadMenu();
+                return;
+            }
+            foreach (var row in liveRows) row.Refresh();
+        }
+
+        private static bool RefreshToggle(ButtonInfo target)
+        {
+            if (!SamePage || !Buttons.IsModCategory(liveCategory) || joystickMenu || isSearching ||
+                shouldRound || shouldOutline || checkMode || annoyingMode || dynamicGradients ||
+                Buttons.CurrentCategoryName == "Enabled Mods" || Buttons.CurrentCategoryName == "Favorite Mods") return false;
+            bool found = false;
+            foreach (var row in liveRows)
+                if (row.Method == target && row.Face && row.Enabled != target.enabled) found = true;
+            if (!found) return false;
+            foreach (var row in liveRows) row.Refresh();
+            return true;
+        }
+
+        private static bool RebindPage()
+        {
+            if (!menu || clickGUI || CurrentPrompt != null || liveCategory != Buttons.CurrentCategoryIndex ||
+                livePage == pageNumber || pageOffset != 0 || liveOffset != 0 || liveSearch || isSearching ||
+                !ReferenceEquals(liveSource, Buttons.buttons[liveCategory]) || joystickMenu || pageScrolling ||
+                !Buttons.IsModCategory(liveCategory) || checkMode || shouldRound || shouldOutline || dynamicGradients ||
+                annoyingMode || longmenu || animatedTitle || gradientTitle || Buttons.GetIndex("Alphabetize Menu").enabled ||
+                Buttons.CurrentCategoryName == "Room Mods" || Buttons.CurrentCategoryName == "Music Player" ||
+                Buttons.CurrentCategoryName == "Enabled Mods" || Buttons.CurrentCategoryName == "Favorite Mods") return false;
+
+            int count = themed != null ? ThemedMenu.Capacity : layout?.Limit ?? PageSize;
+            int first = pageNumber * count;
+            if (count <= 0 || liveRows.Count != count || first < 0 || first + count > liveSource.Length ||
+                livePage < 0 || (livePage + 1) * count > liveSource.Length ||
+                (layout != null && (layout.Count != liveSource.Length || layout.Intro != 0))) return false;
+            for (int i = 0; i < count; i++)
+            {
+                var row = liveRows[i];
+                var next = liveSource[first + i];
+                if (!row.Label || !row.Face || !row.Input || row.Method.incremental || next.incremental || next.label ||
+                    row.Method != liveSource[livePage * count + i]) return false;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                var row = liveRows[i];
+                row.Method = liveSource[first + i];
+                row.Input.relatedText = row.Method.buttonText;
+                row.Refresh(true);
+            }
+            if (title && !hidetitle && !noPageNumber)
+                title.text = title.text.Replace($"<color=white>{livePage + 1}</color>", $"<color=white>{pageNumber + 1}</color>");
+            themed?.UpdatePage();
+            livePage = pageNumber;
+            lastClickedName = "";
+            return true;
+        }
+
+
+        private static void SetButtonLabel(LiveRow row)
+        {
+            var method = row.Method;
+            var buttonText = row.Label;
+            var preferredFont = row.Skin?.Font ?? activeFont;
+            int revision = ++row.Revision;
             string targetButtonText = method.overlapText ?? method.buttonText;
+            if (row.Skin != null && !isSearching && method.buttonText.StartsWith("Exit ", StringComparison.Ordinal))
+                targetButtonText = "Back";
 
-            if (method.detected)
+            if (TelemetryClient.IsModDisabled(method, out _))
+                targetButtonText = $"<color=red>{targetButtonText} [DISABLED]</color>";
+            else if (method.detected)
                 targetButtonText = $"<color=red>{targetButtonText}</color>";
 
             if (adaptiveButtons)
@@ -2277,15 +2434,161 @@ namespace iiMenu.Menu
                 targetButtonText = targetButtonText.Replace(" <color=grey>[</color><color=green>", $" <color=grey>[</color><color={inputTextColor}>");
 
             targetButtonText = FixTMProTags(targetButtonText);
-            targetButtonText = FollowMenuSettings(targetButtonText, true);
+            if (translate && method.buttonText != MenuTheme.Key && !method.buttonText.StartsWith("PlayerButton", StringComparison.Ordinal) &&
+                !method.buttonText.StartsWith("Debug", StringComparison.Ordinal) && !RebornLayout.IsInspection(Buttons.CurrentCategoryIndex))
+                targetButtonText = TranslationManager.MenuLabel(targetButtonText, Settings.langInd, translated =>
+                {
+                    if (!buttonText || revision != row.Revision) return;
+                    var updated = FollowMenuSettings(translated, false);
+                    if (favorites.Contains(method.buttonText)) updated = $"    {updated}    <sprite name=\"Favorite\">";
+                    buttonText.font = TranslationManager.LabelFont(preferredFont, updated);
+                    buttonText.SafeSetText(updated);
+                });
+            targetButtonText = FollowMenuSettings(targetButtonText, false);
 
             buttonText.spriteAsset = ButtonSpriteSheet;
 
             if (favorites.Contains(method.buttonText))
                 targetButtonText = $"    {targetButtonText}    <sprite name=\"Favorite\">";
 
-            buttonText.font = activeFont;
+            buttonText.font = translate ? TranslationManager.LabelFont(preferredFont, targetButtonText) : preferredFont;
+            if (row.Skin != null && MenuTheme.Selected == ThemeId.Sakura && method.buttonText != MenuTheme.Key &&
+                !method.buttonText.StartsWith("PlayerButton", StringComparison.Ordinal) && !targetButtonText.Contains("<"))
+                targetButtonText = targetButtonText.ToUpperInvariant();
             buttonText.SafeSetText(targetButtonText);
+        }
+
+        private static void AddButton(float offset, int buttonIndex, ButtonInfo method, RebornLayout.Slot fixedSlot = null)
+        {
+            var liveRow = new LiveRow { Method = method, Text = method.overlapText ?? method.buttonText, Enabled = method.enabled };
+            if (themed != null && buttonIndex >= 0)
+            {
+                var skin = themed.Bind(buttonIndex, method);
+                liveRow.Skin = skin;
+                liveRow.Label = skin.Label;
+                liveRow.Input = skin.Input;
+                liveRow.Face = skin.Face.gameObject;
+                liveRows.Add(liveRow);
+                liveRow.Refresh(true);
+                return;
+            }
+            var slot = fixedSlot;
+            bool grid = buttonIndex >= 0 && layout?.Grid == true;
+            if (grid)
+            {
+                slot = layout.Row(buttonIndex);
+                if (method.label)
+                {
+                    slot.Face.SetActive(false);
+                    slot.Root.GetComponent<BoxCollider>().enabled = false;
+                }
+                else if (method.incremental && incrementalButtons)
+                {
+                    RebornLayout.AddStepper(slot, method, false, buttonIndex);
+                    RebornLayout.AddStepper(slot, method, true, buttonIndex);
+                    slot.Root.GetComponent<BoxCollider>().enabled = false;
+                    slot.Face.transform.localScale = new Vector3(.071f, .0306f, .009f);
+                    slot.Label.rectTransform.sizeDelta = new Vector2(.068f, .026f);
+                }
+            }
+            else if (buttonIndex >= 0 && !method.label && !(method.incremental && incrementalButtons))
+                slot = layout?.Row(buttonIndex);
+
+            if (!method.label)
+            {
+                GameObject buttonObject = slot?.Face ?? GameObject.CreatePrimitive(PrimitiveType.Cube);
+                if (slot == null)
+                {
+                    buttonObject.layer = 2;
+
+                    buttonObject.GetComponent<BoxCollider>().isTrigger = true;
+                    buttonObject.transform.parent = menu.transform;
+                    buttonObject.transform.rotation = Quaternion.identity;
+
+                    buttonObject.transform.localScale = thinMenu ? new Vector3(0.09f, 0.9f, ButtonDistance * 0.8f) : new Vector3(0.09f, 1.3f, ButtonDistance * 0.8f);
+
+                    if (longmenu && buttonIndex >= PageSize)
+                    {
+                        menuBackground.transform.localScale += new Vector3(0f, 0f, 0.1f);
+                        menuBackground.transform.localPosition += new Vector3(0f, 0f, -0.05f);
+                    }
+
+                    buttonObject.transform.localPosition = new Vector3(0.56f, 0f, 0.28f - offset);
+                    if (checkMode && buttonIndex > -1)
+                    {
+                        // The Checkbox Theorem ; TO BE THE SQUARE, YOU MUST circumvent the inconvenient menu localScale parameter
+                        // Variable calculations: (menu scale y)0.3825 / (menu scale z)0.3 = 1.275 = Y
+                        // 0.08 x Y = 0.102
+
+                        buttonObject.transform.localScale = new Vector3(0.09f, 0.102f, 0.08f);
+                        buttonObject.transform.localPosition = thinMenu ? new Vector3(0.56f, 0.399f, 0.28f - offset) : new Vector3(0.56f, 0.599f, 0.28f - offset);
+                    }
+                }
+
+                ButtonCollider Button = (slot?.Root ?? buttonObject).AddComponent<ButtonCollider>();
+                Button.relatedText = method.buttonText;
+                liveRow.Face = buttonObject;
+                liveRow.Input = Button;
+
+                if (incrementalButtons && !grid)
+                {
+                    if (method.incremental)
+                    {
+                        if (checkMode && buttonIndex > -1)
+                        {
+                            Button.incremental = true;
+                            Button.positive = false;
+
+                            RenderIncrementalText(false, offset);
+                            RenderIncrementalButton(true, offset, buttonIndex, method);
+                        } else
+                        {
+                            buttonObject.transform.localScale -= new Vector3(0f, 0.254f, 0f);
+                            if (method.buttonText != MenuTheme.Key) Destroy(Button);
+
+                            RenderIncrementalButton(false, offset, buttonIndex, method);
+                            RenderIncrementalButton(true, offset, buttonIndex, method);
+                        }
+                    }
+                }
+
+                bool shouldSwap = swapButtonColors && buttonIndex < 0;
+
+                if (lastClickedName != method.buttonText)
+                {
+                    ColorChanger colorChanger = buttonObject.AddComponent<ColorChanger>();
+                    colorChanger.colors = buttonColors[shouldSwap ^ method.enabled ? 1 : 0];
+
+                    if (joystickMenu && buttonIndex == joystickButtonSelected)
+                    {
+                        joystickSelectedButton = method.buttonText;
+
+                        if (!colorChanger.colors.transparent)
+                        {
+                            ExtGradient gradient = colorChanger.colors.Clone();
+                            gradient.SetColor(0, Color.red);
+
+                            colorChanger.colors = gradient;
+                        }
+                    }
+                }
+                else
+                    CoroutineManager.instance.StartCoroutine(ButtonClick(buttonIndex, buttonObject.GetComponent<Renderer>()));
+
+                FollowMenuSettings(buttonObject, shouldSwap ? method.enabled : !method.enabled);
+            }
+
+            TextMeshPro buttonText = slot?.Label ?? new GameObject
+            {
+                transform =
+                {
+                    parent = canvasObj.transform
+                }
+            }.AddComponent<TextMeshPro>();
+
+            liveRow.Label = buttonText;
+            if (buttonIndex >= 0) liveRows.Add(liveRow);
+            SetButtonLabel(liveRow);
 
             buttonText.richText = true;
             buttonText.fontSize = 1;
@@ -2300,35 +2603,91 @@ namespace iiMenu.Menu
             buttonText.enableAutoSizing = true;
             buttonText.fontSizeMin = 0;
 
-            RectTransform textTransform = buttonText.GetComponent<RectTransform>();
-            textTransform.localPosition = Vector3.zero;
-            textTransform.sizeDelta = new Vector2(method.incremental && incrementalButtons ? .18f : .2f, .03f * (ButtonDistance / 0.1f));
-            if (NoAutoSizeText)
-                textTransform.sizeDelta = new Vector2(9f, 0.015f);
+            if (slot == null)
+            {
+                RectTransform textTransform = buttonText.GetComponent<RectTransform>();
+                textTransform.localPosition = Vector3.zero;
+                textTransform.sizeDelta = new Vector2(method.incremental && incrementalButtons ? .18f : .2f, .03f * (ButtonDistance / 0.1f));
+                if (NoAutoSizeText)
+                    textTransform.sizeDelta = new Vector2(9f, 0.015f);
 
-            textTransform.localPosition = new Vector3(.064f, 0, .111f - offset / 2.6f);
-            textTransform.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
+                textTransform.localPosition = new Vector3(.064f, 0, .111f - offset / 2.6f);
+                textTransform.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
+            }
 
             FollowMenuSettings(buttonText);
         }
 
+        private static void AddStandardNavigation()
+        {
+            float hkbStartTime = -0.3f;
+            if (!disableDisconnectButton)
+            {
+                AddButton(-0.3f, -1, Buttons.GetIndex("Disconnect"), layout?.Disconnect.Show());
+                hkbStartTime -= ButtonDistance;
+            }
+
+            if (quickActions.Count > 0)
+            {
+                foreach (string action in quickActions.ToList())
+                {
+                    ButtonInfo button = Buttons.GetIndex(action);
+                    if (button == null)
+                    {
+                        quickActions.Remove(action);
+                        continue;
+                    }
+
+                    AddButton(hkbStartTime, -1, button);
+                    hkbStartTime -= ButtonDistance;
+                }
+            }
+
+            // Search button
+            if (!disableSearchButton)
+            {
+                if (layout == null) AddSearchButton();
+                if (!disableReturnButton && Buttons.CurrentCategoryName != "Main")
+                    AddReturnButton(true);
+            }
+            else
+            {
+                if (!disableReturnButton && Buttons.CurrentCategoryName != "Main")
+                    AddReturnButton(false);
+            }
+
+            if (enableDebugButton)
+                AddDebugButton();
+            else
+            {
+                if (TelemetryClient.OutdatedVersion)
+                    AddUpdateButton();
+            }
+        }
+
         private static void AddSearchButton()
-        {            GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            buttonObject.layer = 2;
+        {
+            var slot = layout?.Search.Show();
+            layout?.SearchField();
+            GameObject buttonObject = slot?.Face ?? GameObject.CreatePrimitive(PrimitiveType.Cube);
+            if (slot == null)
+            {
+                buttonObject.layer = 2;
 
-            buttonObject.GetComponent<BoxCollider>().isTrigger = true;
-            buttonObject.transform.parent = menu.transform;
-            buttonObject.transform.rotation = Quaternion.identity;
+                buttonObject.GetComponent<BoxCollider>().isTrigger = true;
+                buttonObject.transform.parent = menu.transform;
+                buttonObject.transform.rotation = Quaternion.identity;
 
-            buttonObject.transform.localScale = new Vector3(0.09f, 0.102f, 0.08f);
-            buttonObject.transform.localPosition = thinMenu ? new Vector3(0.56f, -0.450f, -0.58f) : new Vector3(0.56f, -0.7f, -0.58f);
+                buttonObject.transform.localScale = new Vector3(0.09f, 0.102f, 0.08f);
+                buttonObject.transform.localPosition = thinMenu ? new Vector3(0.56f, -0.450f, -0.58f) : new Vector3(0.56f, -0.7f, -0.58f);
+            }
 
-            buttonObject.AddComponent<ButtonCollider>().relatedText = "Search";
+            (slot?.Root ?? buttonObject).AddComponent<ButtonCollider>().relatedText = "Search";
 
             ColorChanger colorChanger = buttonObject.AddComponent<ColorChanger>();
             colorChanger.colors = buttonColors[isSearching ^ !swapButtonColors ? 0 : 1];
 
-            if (joystickMenuSearching && joystickButtonSelected == PageSize)
+            if (joystickMenuSearching && joystickButtonSelected == VisibleButtons)
             {
                 joystickSelectedButton = "Search";
 
@@ -2339,6 +2698,8 @@ namespace iiMenu.Menu
             }
 
             FollowMenuSettings(buttonObject, isSearching ^ !swapButtonColors);
+
+            if (slot != null) return;
 
             Image searchImage = new GameObject
             {
@@ -2553,20 +2914,25 @@ namespace iiMenu.Menu
         }
 
         private static void AddReturnButton(bool offcenteredPosition)
-        {            GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            buttonObject.layer = 2;
+        {
+            var slot = layout?.Return.Show();
+            GameObject buttonObject = slot?.Face ?? GameObject.CreatePrimitive(PrimitiveType.Cube);
+            if (slot == null)
+            {
+                buttonObject.layer = 2;
 
-            buttonObject.GetComponent<BoxCollider>().isTrigger = true;
-            buttonObject.transform.parent = menu.transform;
-            buttonObject.transform.rotation = Quaternion.identity;
+                buttonObject.GetComponent<BoxCollider>().isTrigger = true;
+                buttonObject.transform.parent = menu.transform;
+                buttonObject.transform.rotation = Quaternion.identity;
 
-            buttonObject.transform.localScale = new Vector3(0.09f, 0.102f, 0.08f);
-            buttonObject.transform.localPosition = thinMenu ? new Vector3(0.56f, -0.450f, -0.58f) : new Vector3(0.56f, -0.7f, -0.58f);
+                buttonObject.transform.localScale = new Vector3(0.09f, 0.102f, 0.08f);
+                buttonObject.transform.localPosition = thinMenu ? new Vector3(0.56f, -0.450f, -0.58f) : new Vector3(0.56f, -0.7f, -0.58f);
 
-            if (offcenteredPosition)
-                buttonObject.transform.localPosition += new Vector3(0f, 0.16f, 0f);
+                if (offcenteredPosition)
+                    buttonObject.transform.localPosition += new Vector3(0f, 0.16f, 0f);
+            }
 
-            buttonObject.AddComponent<ButtonCollider>().relatedText = "Global Return";
+            (slot?.Root ?? buttonObject).AddComponent<ButtonCollider>().relatedText = "Global Return";
 
             if (lastClickedName != "Global Return")
             {
@@ -2577,6 +2943,8 @@ namespace iiMenu.Menu
                 CoroutineManager.instance.StartCoroutine(ButtonClick(-99, buttonObject.GetComponent<Renderer>()));
 
             FollowMenuSettings(buttonObject, !swapButtonColors);
+
+            if (slot != null) return;
 
             Image returnImage = new GameObject
             {
@@ -2696,25 +3064,59 @@ namespace iiMenu.Menu
             }
         }
 
-        public static GameObject CreateCanvasHost()
+        private static GameObject liveRoot;
+
+        private static void ClearChildren(Transform parent)
         {
-            if (menu == null)
+            for (int i = parent.childCount - 1; i >= 0; i--)
             {
-                menu = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                Destroy(menu.GetComponent<BoxCollider>());
-                Destroy(menu.GetComponent<Renderer>());
-                menu.transform.localScale = new Vector3(0.1f, 0.3f, 0.3825f);
-                menu.transform.localPosition = Vector3.zero;
+                var child = parent.GetChild(i);
+                child.gameObject.SetActive(false);
+                child.SetParent(null, false);
+                Destroy(child.gameObject);
             }
-
-            CanvasBridge.Create();
-
-            return menu;
         }
 
-        public static GameObject CreateMenu()
+        public static GameObject CreateMenu() => BuildMenu(false);
+
+        private static void PrepareMenuCanvas(bool reuse)
         {
-            if (clickGUI && !canvasLayout)
+            if (!reuse)
+            {
+                canvasObj = new GameObject("Menu canvas");
+                canvasObj.AddComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+                canvasObj.AddComponent<CanvasScaler>().dynamicPixelsPerUnit = 2500f;
+                canvasObj.AddComponent<GraphicRaycaster>();
+            }
+            canvasObj.layer = hideTextOnCamera ? 19 : 0;
+            canvasObj.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            canvasObj.transform.localScale = Vector3.one;
+            canvasObj.transform.SetParent(menu.transform, true);
+        }
+
+        private static void RememberMenuPage()
+        {
+            liveCategory = Buttons.CurrentCategoryIndex;
+            livePage = pageNumber;
+            liveOffset = pageOffset;
+            liveSource = Buttons.buttons[liveCategory];
+            liveSearch = isSearching;
+            liveListHash = ListHash();
+            RecenterMenu();
+        }
+
+        private static GameObject BuildMenu(bool reuse)
+        {
+            liveRows.Clear();
+            liveSource = null;
+            musicTitle = musicArtist = null;
+            musicPlayIcon = null;
+            lastMusicTrack = null;
+            noticeStarted = true;
+            layout = null;
+            themed = null;
+            keyboardInputObject = null;
+            if (clickGUI)
             {
                 menu = LoadObject<GameObject>("ClickGUI");
                 menu.transform.localScale *= (menuScale * (scaleWithPlayer ? GTPlayer.Instance.scale : 1f));
@@ -2726,13 +3128,15 @@ namespace iiMenu.Menu
                 return menu;
             }
 
-            if (canvasLayout)
-                return CreateCanvasHost();
-
-            menu = GameObject.CreatePrimitive(PrimitiveType.Cube);
-
-            Destroy(menu.GetComponent<BoxCollider>());
-            Destroy(menu.GetComponent<Renderer>());
+            if (reuse)
+            {
+                canvasObj.transform.SetParent(null, false);
+                ClearChildren(canvasObj.transform);
+                ClearChildren(menu.transform);
+                menu.transform.SetParent(null, false);
+                menu.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            }
+            else menu = liveRoot = new GameObject("ii Reborn");
 
             menu.transform.localScale = new Vector3(0.1f, 0.3f, 0.3825f);
 
@@ -2749,7 +3153,25 @@ namespace iiMenu.Menu
                 textColors[2] = new ExtGradient { colors = ExtGradient.GetSimpleGradient(RandomColor(), RandomColor()) };
             }
 
-            if (themeType == 7)
+            if (ThemeBrowser.Requested)
+            {
+                PrepareMenuCanvas(reuse);
+                title = fpsCount = null;
+                pageNumber = pageOffset = 0;
+                menuBackground = ThemeBrowser.Mount(menu.transform);
+                RememberMenuPage();
+                menu.transform.localScale *= scaleWithPlayer && XRSettings.isDeviceActive ? GTPlayer.Instance.scale * menuScale : menuScale;
+                return menu;
+            }
+            themed = ThemedMenu.Open(menu.transform);
+            if (themed == null) layout = RebornLayout.TryOpen(menu.transform);
+            if (themed != null)
+            {
+                menuBackground = themed.Background;
+                title = hidetitle ? null : themed.Title;
+                if (MenuTheme.Selected != ThemeId.Untitled) fpsCount = null;
+            }
+            else if (themeType == 7)
             {
                 GameObject coneBackground = LoadObject<GameObject>("Cone");
 
@@ -2759,15 +3181,18 @@ namespace iiMenu.Menu
             }
             else
             {
-                menuBackground = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                Destroy(menuBackground.GetComponent<BoxCollider>());
+                menuBackground = layout?.Background ?? GameObject.CreatePrimitive(PrimitiveType.Cube);
+                if (layout == null)
+                {
+                    Destroy(menuBackground.GetComponent<BoxCollider>());
 
-                menuBackground.transform.parent = menu.transform;
-                menuBackground.transform.localPosition = new Vector3(0.50f, 0f, 0f);
-                menuBackground.transform.rotation = Quaternion.identity;
+                    menuBackground.transform.parent = menu.transform;
+                    menuBackground.transform.localPosition = new Vector3(0.50f, 0f, 0f);
+                    menuBackground.transform.rotation = Quaternion.identity;
 
-                // Size is calculated in depth, width, height
-                menuBackground.transform.localScale = thinMenu ? new Vector3(0.1f, 1f, 1f) : new Vector3(0.1f, 1.5f, 1f);
+                    // Size is calculated in depth, width, height
+                    menuBackground.transform.localScale = thinMenu ? new Vector3(0.1f, 1f, 1f) : new Vector3(0.1f, 1.5f, 1f);
+                }
 
                 if (innerOutline || themeType == 34)
                 {
@@ -2891,22 +3316,10 @@ namespace iiMenu.Menu
                 FollowMenuSettings(menuBackground, false);
             }
 
-            canvasObj = new GameObject();
-            canvasObj.transform.parent = menu.transform;
-
-            Canvas canvas = canvasObj.AddComponent<Canvas>();
-            if (hideTextOnCamera)
-                canvasObj.layer = 19;
-
-            CanvasScaler canvasScaler = canvasObj.AddComponent<CanvasScaler>();
-            canvas.renderMode = RenderMode.WorldSpace;
-            canvasScaler.dynamicPixelsPerUnit = 2500f;
-
-            canvasObj.AddComponent<GraphicRaycaster>();
-
-            if (!hidetitle)
+            PrepareMenuCanvas(reuse);
+            if (themed == null && !hidetitle && !NoticePending)
             {
-                title = new GameObject
+                title = layout?.Title ?? new GameObject
                 {
                     transform =
                     {
@@ -2914,7 +3327,7 @@ namespace iiMenu.Menu
                     }
                 }.AddComponent<TextMeshPro>();
                 title.font = activeFont;
-                title.text = translate ? "ii Reborn" : "ii <b>Reborn</b>";
+                title.text = "ii <b>Reborn</b>";
 
                 if (doCustomName)
                     title.text = customMenuName;
@@ -2940,7 +3353,7 @@ namespace iiMenu.Menu
                         title.text = randomMenuNames[Random.Range(0, randomMenuNames.Length)] + " v" + Random.Range(8, 159);
                 }
 
-                title.text = FollowMenuSettings(title.text, !doCustomName, true);
+                title.text = FollowMenuSettings(title.text, false);
 
                 if (!noPageNumber)
                     title.text += $" <color=grey>[</color><color=white>{(pageScrolling ? pageOffset : pageNumber) + 1}</color><color=grey>]</color>";
@@ -2969,19 +3382,22 @@ namespace iiMenu.Menu
                 title.alignment = TextAlignmentOptions.Center;
                 title.enableAutoSizing = true;
                 title.fontSizeMin = 0;
-                RectTransform component = title.GetComponent<RectTransform>();
-                component.localPosition = Vector3.zero;
-                component.sizeDelta = new Vector2(0.28f, 0.05f);
-                if (NoAutoSizeText)
-                    component.sizeDelta = new Vector2(0.28f, 0.015f);
+                if (layout == null)
+                {
+                    RectTransform component = title.GetComponent<RectTransform>();
+                    component.localPosition = Vector3.zero;
+                    component.sizeDelta = new Vector2(0.28f, 0.05f);
+                    if (NoAutoSizeText)
+                        component.sizeDelta = new Vector2(0.28f, 0.015f);
 
-                component.localPosition = new Vector3(0.06f, 0f, 0.165f);
-                component.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
+                    component.localPosition = new Vector3(0.06f, 0f, 0.165f);
+                    component.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
+                }
 
                 FollowMenuSettings(title);
             }
 
-            if (!backgroundColor.transparent)
+            if (themed == null && !backgroundColor.transparent)
             {
                 TextMeshPro buildLabel = new GameObject
                 {
@@ -3051,9 +3467,9 @@ namespace iiMenu.Menu
                 }
             }
 
-            if (!disableFpsCounter)
+            if (themed == null && !disableFpsCounter && !NoticePending)
             {
-                TextMeshPro fps = new GameObject
+                TextMeshPro fps = layout?.Fps ?? new GameObject
                 {
                     transform =
                     {
@@ -3077,62 +3493,34 @@ namespace iiMenu.Menu
                 fps.overflowMode = TextOverflowModes.Overflow;
                 fps.enableAutoSizing = true;
                 fps.fontSizeMin = 0;
-                RectTransform fpsTransform = fps.GetComponent<RectTransform>();
-                fpsTransform.sizeDelta = NoAutoSizeText ? new Vector2(9f, 0.015f) : new Vector2(0.28f, 0.02f);
-                fpsTransform.localPosition = new Vector3(0.06f, 0f, hidetitle ? 0.175f : 0.135f);
-                fpsTransform.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
+                if (layout == null)
+                {
+                    RectTransform fpsTransform = fps.GetComponent<RectTransform>();
+                    fpsTransform.sizeDelta = NoAutoSizeText ? new Vector2(9f, 0.015f) : new Vector2(0.28f, 0.02f);
+                    fpsTransform.localPosition = new Vector3(0.06f, 0f, hidetitle ? 0.175f : 0.135f);
+                    fpsTransform.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
+                }
 
                 FollowMenuSettings(fps);
             }
 
-            float hkbStartTime = -0.3f;
-            if (!disableDisconnectButton)
+            if (NoticePending)
             {
-                AddButton(-0.3f, -1, Buttons.GetIndex("Disconnect"));
-                hkbStartTime -= ButtonDistance;
+                joystickButtonSelected = Mathf.Clamp(joystickButtonSelected, 0, noticeStage);
+                joystickSelectedButton = joystickButtonSelected == 1 ? "Decline Prompt" : "Accept Prompt";
+                RenderPrompt();
+                RecenterMenu();
+                menu.transform.localScale *= scaleWithPlayer && XRSettings.isDeviceActive ? GTPlayer.Instance.scale * menuScale : menuScale;
+                return menu;
             }
 
-            if (quickActions.Count > 0)
-            {
-                foreach (string action in quickActions.ToList())
-                {
-                    ButtonInfo button = Buttons.GetIndex(action);
-                    if (button == null)
-                    {
-                        quickActions.Remove(action);
-                        continue;
-                    }
+            if (themed == null) AddStandardNavigation();
 
-                    AddButton(hkbStartTime, -1, button);
-                    hkbStartTime -= ButtonDistance;
-                }
-            }
 
-            // Search button
-            if (!disableSearchButton)
-            {
-                AddSearchButton();
-                if (!disableReturnButton && Buttons.CurrentCategoryName != "Main")
-                    AddReturnButton(true);
-            }
-            else
-            {
-                if (!disableReturnButton && Buttons.CurrentCategoryName != "Main")
-                    AddReturnButton(false);
-            }
-            
-            if (enableDebugButton)
-                AddDebugButton();
-            else
-            {
-                if (TelemetryClient.OutdatedVersion)
-                    AddUpdateButton();
-            }
-
-            if (CurrentPrompt == null && !pageScrolling)
+            if (themed == null && layout == null && CurrentPrompt == null && !pageScrolling)
                 AddPageButtons();
 
-            if (inTextInput)
+            if (inTextInput && themed == null && layout == null)
             {
                 GameObject searchBoxObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     searchBoxObject.layer = 2;
@@ -3249,7 +3637,7 @@ namespace iiMenu.Menu
                             }
                         }
 
-                        buttonIndexOffset += 1;
+                        if (layout == null && themed == null) buttonIndexOffset += 1;
                         renderButtons = searchedMods.ToArray();
                     }
                     else if (annoyingMode && Random.Range(1, 5) == 3)
@@ -3321,17 +3709,30 @@ namespace iiMenu.Menu
                     }
 
                     if (Buttons.GetIndex("Alphabetize Menu").enabled || isSearching)
+                    {
                         renderButtons = StringsToInfos(Alphabetize(InfosToStrings(renderButtons)));
+                        if (!isSearching && Buttons.CurrentCategoryName == "Menu Settings")
+                        {
+                            int slot = Array.FindIndex(renderButtons, b => b?.buttonText == MenuTheme.Key);
+                            if (slot > 1)
+                            {
+                                var entry = renderButtons[slot];
+                                Array.Copy(renderButtons, 1, renderButtons, 2, slot - 1);
+                                renderButtons[1] = entry;
+                            }
+                        }
+                    }
 
-                    if (Buttons.CurrentCategoryName == "Music Player")
+                    bool showPlayer = Buttons.CurrentCategoryName == "Music Player" && !isSearching;
+                    if (showPlayer && layout != null)
+                    {
+                        RebornPanels.Open(layout).Music();
+                        renderButtons = Array.Empty<ButtonInfo>();
+                    }
+                    else if (showPlayer)
                     {
                         Important.EnsureIntegrationProgram();
-
-                        if (Time.time > Important.musicPlayerDataDelay)
-                        {
-                            Important.musicPlayerDataDelay = Time.time + 3f;
-                            CoroutineManager.instance.StartCoroutine(Important.UpdateDataCoroutinePublic());
-                        }
+                        SmtcReader.ShowControls();
 
                         float GetTextZ(float menuZ) => 0.109f - (0.28f - menuZ) / 2.55f;
 
@@ -3383,6 +3784,8 @@ namespace iiMenu.Menu
                         TextMeshPro artistText = new GameObject { transform = { parent = canvasObj.transform } }.AddComponent<TextMeshPro>();
                         artistText.font = activeFont;
                         artistText.text = Important.Artist;
+                        musicTitle = titleText;
+                        musicArtist = artistText;
                         artistText.fontSize = 1;
                         artistText.AddComponent<UIColorChanger>().colors = textColors[0];
                         artistText.fontStyle = activeFontStyle;
@@ -3402,7 +3805,6 @@ namespace iiMenu.Menu
                         float[] yOffsets = { btnSizeY + spacingY, 0f, -(btnSizeY + spacingY) };
                         
                         string[] controlNames = { "Previous Track", "Play / Pause", "Skip Track" };
-                        string[] controlLogos = { "backward", Important.Paused ? "play" : "pause", "forward" };
 
                         for (int c = 0; c < 3; c++)
                         {
@@ -3440,28 +3842,78 @@ namespace iiMenu.Menu
                             logoQuad.transform.localPosition = new Vector3(0.606f, btnY, controlZ);
                             
                             Material logoMat = new Material(Shader.Find("Sprites/Default"));
-                            logoMat.mainTexture = AssetUtilities.LoadTextureFromResource($"{PluginInfo.ClientResourcePath}.{controlLogos[c]}.png");
+                            logoMat.mainTexture = RebornPanels.MusicIcon(c, Important.Paused);
+                            if (c == 1) musicPlayIcon = logoMat;
                             logoMat.mainTextureScale = new Vector2(-1, 1);
                             logoMat.mainTextureOffset = new Vector2(1, 0);
+                            logoMat.color = Color.white;
                             logoQuad.GetComponent<Renderer>().material = logoMat;
-                            logoQuad.AddComponent<ColorChanger>().colors = textColors[1];
                             FollowMenuSettings(logoQuad);
                         }
 
                         buttonIndexOffset = Math.Max(0, PageSize - 1);
                     }
 
-                    if (!longmenu)
+                    int visiblePageSize = Math.Max(1, PageSize - buttonIndexOffset);
+                    if (themed != null)
                     {
-                        int visiblePageSize = Math.Max(1, PageSize - buttonIndexOffset);
+                        themed.Arrange(renderButtons.Length);
+                        visiblePageSize = ThemedMenu.Capacity;
+                    }
+                    else if (layout != null)
+                    {
+                        bool inspecting = layout.Inspecting;
+                        int exit = !isSearching && !disableReturnButton
+                            ? Array.FindIndex(renderButtons, b => b.buttonText.StartsWith("Exit ", StringComparison.Ordinal))
+                            : -1;
+                        bool grid = RebornLayout.Eligible(Buttons.CurrentCategoryName, isSearching, inspecting,
+                            renderButtons.Length - (exit >= 0 ? 1 : 0));
+                        if (grid && exit >= 0)
+                            renderButtons = renderButtons.Where((_, index) => index != exit).ToArray();
+                        layout.Arrange(renderButtons.Length, grid);
+                        visiblePageSize = layout.Limit;
+                        if (!pageScrolling)
+                        {
+                            int previous = pageNumber;
+                            pageNumber = Mathf.Clamp(pageNumber, 0, LastPage);
+                            if (previous != pageNumber && !hidetitle && !noPageNumber && title)
+                                title.text = title.text.Replace($"<color=white>{previous + 1}</color>", $"<color=white>{pageNumber + 1}</color>");
+                            if (layout.Intro == 1 && pageNumber == 0)
+                            {
+                                layout.RoomArrows();
+                                var panel = RebornPanels.Open(layout);
+                                if (inspecting)
+                                {
+                                    if (joystickMenu) joystickSelectedButton = "Exit PlayerInspect";
+                                    panel.Player(Settings.InspectedPlayer);
+                                }
+                                else panel.Room();
+                                renderButtons = Array.Empty<ButtonInfo>();
+                            }
+                            AddPageButtons();
+                        }
+                        if (joystickMenu)
+                            joystickButtonSelected = Mathf.Clamp(joystickButtonSelected, 0,
+                                Math.Max(0, VisibleButtons - (joystickMenuSearching ? 0 : 1)));
+                        if (!disableSearchButton || isSearching) AddSearchButton();
+                    }
+
+                    if (themed != null || !longmenu)
+                    {
                         renderButtons = renderButtons
-                            .Skip(pageNumber * visiblePageSize + pageOffset)
+                            .Skip(Math.Max(0, pageNumber - (layout?.Intro ?? 0)) * visiblePageSize + pageOffset)
                             .Take(visiblePageSize)
                             .ToArray();
                     }
 
+
                     for (int i = 0; i < renderButtons.Length; i++)
-                        AddButton((i + buttonIndexOffset + buttonOffset) * ButtonDistance, i, renderButtons[i]);
+                        if (themed != null && !isSearching && !joystickMenu && renderButtons[i].buttonText == "Change World Scale")
+                            RebornSlider.WorldScale(themed.SliderSlot(i));
+                        else if (layout == null || layout.Grid || isSearching || joystickMenu ||
+                            (!incrementalButtons && renderButtons[i].buttonText != "Change World Scale") ||
+                            !RebornSlider.Setting(layout, i, renderButtons[i].buttonText))
+                            AddButton((i + buttonIndexOffset + buttonOffset) * ButtonDistance, i, renderButtons[i]);
                 }
                 catch (Exception exc)
                 {
@@ -3469,9 +3921,9 @@ namespace iiMenu.Menu
                 }
             }
 
-            RecenterMenu();
+            RememberMenuPage();
 
-            if (themeType == 50)
+            if (themed == null && themeType == 50)
             {
                 for (int i = 0; i < 15; i++)
                 {
@@ -3514,7 +3966,7 @@ namespace iiMenu.Menu
                 }
             }
 
-            if (themeType == 70 && menuBackground != null)
+            if (themed == null && themeType == 70 && menuBackground != null)
                 CreateThemeEffects(menuBackground);
 
             menu.transform.localScale *= scaleWithPlayer && XRSettings.isDeviceActive ? GTPlayer.Instance.scale * menuScale : menuScale;
@@ -3857,7 +4309,7 @@ namespace iiMenu.Menu
 
         public static void RecenterMenu()
         {
-            bool isKeyboardCondition = (canvasLayout ? pcKeyboardToggleState : Input.GetKey(KeyCode.Q)) || (inTextInput && isKeyboardPc);
+            bool isKeyboardCondition = Input.GetKey(KeyCode.Q) || (inTextInput && isKeyboardPc);
             if (clickGUI)
             {
                 if (recenterPosition == null || Vector3.Distance(recenterPosition.Value, GorillaTagger.Instance.bodyCollider.transform.TransformPoint(new Vector3(0f, 0f, 1.5f))) > 1f)
@@ -4077,6 +4529,7 @@ namespace iiMenu.Menu
             if (clickCamera == null || menu == null)
                 return;
 
+            Physics.SyncTransforms();
             Ray ray = clickCamera.ScreenPointToRay(screenPoint);
             RaycastHit[] hits = Physics.RaycastAll(ray, 512f, ~0, QueryTriggerInteraction.Collide);
 
@@ -4084,6 +4537,11 @@ namespace iiMenu.Menu
             float nearestButtonDistance = float.MaxValue;
             foreach (RaycastHit hit in hits)
             {
+                if (hit.transform.TryGetComponent<RebornSlider>(out var slider))
+                {
+                    slider.StartMouse(clickCamera);
+                    return;
+                }
                 ButtonCollider candidate = hit.transform.GetComponent<ButtonCollider>()
                     ?? hit.transform.GetComponentInParent<ButtonCollider>();
                 if (candidate != null && hit.distance < nearestButtonDistance)
@@ -4124,11 +4582,7 @@ namespace iiMenu.Menu
 
             CreateMenu();
 
-            if (canvasLayout)
-            {
-                CanvasBridge.SetOpen(true);
-            }
-            else if (dynamicAnimations)
+            if (dynamicAnimations)
             {
                 CoroutineManager.instance.StartCoroutine(GrowCoroutine());
             }
@@ -4180,11 +4634,6 @@ namespace iiMenu.Menu
             {
                 OnMenuClosed?.Invoke();
             } catch { }
-
-            if (canvasLayout)
-            {
-                CanvasBridge.SetOpen(false);
-            }
 
             if (cursorFreedByMenu)
             {
@@ -4328,17 +4777,7 @@ namespace iiMenu.Menu
             }
             else
             {
-                if (canvasLayout)
-                {
-                    CanvasBridge.SetOpen(false);
-
-                    Destroy(menu);
-                    menu = null;
-                }
-                else
-                {
-                    CoroutineManager.instance.StartCoroutine(ShrinkCoroutine());
-                }
+                CoroutineManager.instance.StartCoroutine(ShrinkCoroutine());
 
                 Destroy(reference);
                 reference = null;
@@ -4404,6 +4843,20 @@ namespace iiMenu.Menu
 
         }
 
+        private static void StyleNoticeAction(GameObject button, bool accept)
+        {
+            Color panel = backgroundColor.GetCurrentColor();
+            bool light = panel.grayscale > .48f;
+            Color face = accept
+                ? (light ? new Color32(26, 83, 42, 255) : new Color32(49, 116, 66, 255))
+                : (light ? new Color32(134, 32, 40, 255) : new Color32(164, 49, 50, 255));
+            if (Mathf.Abs(face.r - panel.r) + Mathf.Abs(face.g - panel.g) + Mathf.Abs(face.b - panel.b) < .38f)
+                face = accept ? new Color32(149, 206, 135, 255) : new Color32(255, 156, 145, 255);
+            if (joystickMenu && joystickButtonSelected != (accept ? 0 : 1))
+                face = Color.Lerp(face, Color.black, .38f);
+            button.AddComponent<ColorChanger>().colors = new ExtGradient { colors = ExtGradient.GetSolidGradient(face) };
+        }
+
         private static void RenderPrompt()
         {
             TextMeshPro promptText = new GameObject
@@ -4420,7 +4873,7 @@ namespace iiMenu.Menu
             if (promptImageUrl != null)
                 promptText.text = promptText.text.Replace($"<{promptImageUrl}>", "");
 
-            promptText.text = FollowMenuSettings(promptText.text, true);
+            if (!NoticePending) promptText.text = FollowMenuSettings(promptText.text, true);
 
             promptText.fontSize = 1;
             promptText.lineSpacing = 0.8f;
@@ -4503,7 +4956,17 @@ namespace iiMenu.Menu
                 }
             }
 
-            FollowMenuSettings(promptText);
+            if (NoticePending)
+            {
+                promptText.font = AgencyFB ? AgencyFB : activeFont;
+                promptText.fontStyle = FontStyles.Normal;
+                promptText.lineSpacing = 0;
+                promptText.fontSizeMin = .05f;
+                promptText.fontSizeMax = noticeStage == 0 ? .24f : .55f;
+                component.sizeDelta = new Vector2(.274f, .307f);
+                component.localPosition = new Vector3(.06f, 0f, .018f);
+            }
+            else FollowMenuSettings(promptText);
 
             joystickButtonSelected %= 2;
 
@@ -4520,7 +4983,8 @@ namespace iiMenu.Menu
 
                 button.AddComponent<ButtonCollider>().relatedText = "Accept Prompt";
 
-                if (lastClickedName != "Accept Prompt")
+                if (NoticePending) StyleNoticeAction(button, true);
+                else if (lastClickedName != "Accept Prompt")
                 {
                     ColorChanger colorChanger = button.AddComponent<ColorChanger>();
                     colorChanger.colors = buttonColors[0];
@@ -4541,13 +5005,14 @@ namespace iiMenu.Menu
                 TextMeshPro text = new GameObject { transform = { parent = canvasObj.transform } }.AddComponent<TextMeshPro>();
                 text.font = activeFont;
                 text.fontStyle = activeFontStyle;
-                text.text = FollowMenuSettings(CurrentPrompt.AcceptText, true);
+                text.text = NoticePending ? "Accept" : FollowMenuSettings(CurrentPrompt.AcceptText, true);
                 text.fontSize = 1;
                 text.alignment = TextAlignmentOptions.Center;
                 text.enableAutoSizing = true;
                 text.fontSizeMin = 0;
 
-                text.AddComponent<UIColorChanger>().colors = textColors[1];
+                if (NoticePending) text.color = button.GetComponent<ColorChanger>().colors.GetColor(0).grayscale > .48f ? Color.black : Color.white;
+                else text.AddComponent<UIColorChanger>().colors = textColors[1];
 
                 RectTransform textRect = text.GetComponent<RectTransform>();
                 textRect.sizeDelta = new Vector2(0.2f, 0.03f);
@@ -4561,8 +5026,16 @@ namespace iiMenu.Menu
                 textRect.localPosition = new Vector3(0.064f, CurrentPrompt.DeclineText != null ? 0.075f : 0f, -0.16f);
                 textRect.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
 
-                FollowMenuSettings(text);
-                FollowMenuSettings(button);
+                if (NoticePending)
+                {
+                    text.font = promptText.font;
+                    text.fontStyle = FontStyles.Bold;
+                    text.fontSizeMax = .2f;
+                    textRect.sizeDelta = new Vector2(CurrentPrompt.DeclineText == null ? .25f : .12f, .029f);
+                }
+                else FollowMenuSettings(text);
+                if (!NoticePending) FollowMenuSettings(button);
+                else if (shouldRound) RoundMenuObject(button);
             }
 
             if (CurrentPrompt.DeclineText == null) return;
@@ -4579,7 +5052,8 @@ namespace iiMenu.Menu
 
                 button.AddComponent<ButtonCollider>().relatedText = "Decline Prompt";
 
-                if (lastClickedName != "Decline Prompt")
+                if (NoticePending) StyleNoticeAction(button, false);
+                else if (lastClickedName != "Decline Prompt")
                 {
                     ColorChanger colorChanger = button.AddComponent<ColorChanger>();
                     colorChanger.colors = buttonColors[0];
@@ -4600,13 +5074,14 @@ namespace iiMenu.Menu
                 TextMeshPro text = new GameObject { transform = { parent = canvasObj.transform } }.AddComponent<TextMeshPro>();
                 text.font = activeFont;
                 text.fontStyle = activeFontStyle;
-                text.text = FollowMenuSettings(CurrentPrompt.DeclineText, true);
+                text.text = NoticePending ? CurrentPrompt.DeclineText : FollowMenuSettings(CurrentPrompt.DeclineText, true);
                 text.fontSize = 1;
                 text.alignment = TextAlignmentOptions.Center;
                 text.enableAutoSizing = true;
                 text.fontSizeMin = 0;
 
-                text.AddComponent<UIColorChanger>().colors = textColors[1];
+                if (NoticePending) text.color = button.GetComponent<ColorChanger>().colors.GetColor(0).grayscale > .48f ? Color.black : Color.white;
+                else text.AddComponent<UIColorChanger>().colors = textColors[1];
 
                 RectTransform textRect = text.GetComponent<RectTransform>();
                 textRect.sizeDelta = new Vector2(0.2f, 0.03f);
@@ -4620,8 +5095,16 @@ namespace iiMenu.Menu
                 textRect.localPosition = new Vector3(0.064f, -0.075f, -0.16f);
                 textRect.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
 
-                FollowMenuSettings(text);
-                FollowMenuSettings(button);
+                if (NoticePending)
+                {
+                    text.font = promptText.font;
+                    text.fontStyle = FontStyles.Bold;
+                    text.fontSizeMax = .2f;
+                    textRect.sizeDelta = new Vector2(.12f, .029f);
+                }
+                else FollowMenuSettings(text);
+                if (!NoticePending) FollowMenuSettings(button);
+                else if (shouldRound) RoundMenuObject(button);
             }
         }
 
@@ -4653,17 +5136,19 @@ namespace iiMenu.Menu
 
         private static GameObject AdvancedAddButton(string buttonName, Vector3 scale, Vector3 position, Vector3 textPosition, ExtGradient color, Vector2? textSize, int arrowIndex, bool interactable = true)
         {
-            GameObject button = GameObject.CreatePrimitive(PrimitiveType.Cube);
-
+            var slot = layout == null ? null : (arrowIndex == 0 ? layout.Previous : layout.Next).Show();
+            GameObject button = slot?.Face ?? GameObject.CreatePrimitive(PrimitiveType.Cube);
+            if (slot == null)
+            {
                 button.layer = 2;
+                button.GetComponent<BoxCollider>().isTrigger = true;
+                button.transform.parent = menu.transform;
+                button.transform.rotation = Quaternion.identity;
+                button.transform.localScale = scale;
+                button.transform.localPosition = position;
+            }
 
-            button.GetComponent<BoxCollider>().isTrigger = true;
-            button.transform.parent = menu.transform;
-            button.transform.rotation = Quaternion.identity;
-            button.transform.localScale = scale;
-            button.transform.localPosition = position;
-
-            ButtonCollider buttonCollider = button.AddComponent<ButtonCollider>();
+            ButtonCollider buttonCollider = (slot?.Root ?? button).AddComponent<ButtonCollider>();
             buttonCollider.relatedText = buttonName;
             buttonCollider.interactable = interactable;
 
@@ -4675,7 +5160,7 @@ namespace iiMenu.Menu
             else
                 CoroutineManager.instance.StartCoroutine(ButtonClick(-99, button.GetComponent<Renderer>()));
 
-            TextMeshPro text = new GameObject { transform = { parent = canvasObj.transform } }.AddComponent<TextMeshPro>();
+            TextMeshPro text = slot?.Label ?? new GameObject { transform = { parent = canvasObj.transform } }.AddComponent<TextMeshPro>();
             text.font = activeFont;
             text.text = arrowTypes[arrowType][arrowIndex];
             text.fontSize = 1;
@@ -4695,8 +5180,11 @@ namespace iiMenu.Menu
             if (NoAutoSizeText)
                 textRect.sizeDelta = new Vector2(9f, 0.015f);
 
-            textRect.localPosition = textPosition;
-            textRect.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
+            if (slot == null)
+            {
+                textRect.localPosition = textPosition;
+                textRect.rotation = Quaternion.Euler(new Vector3(180f, 90f, 90f));
+            }
 
             FollowMenuSettings(text);
             FollowMenuSettings(button, !swapButtonColors);
@@ -4958,11 +5446,37 @@ namespace iiMenu.Menu
         }
 
         public static List<PromptData> prompts = new List<PromptData>();
+        private static bool noticeStarted;
+        private static bool noticeStickHeld;
+        private static int noticeStage;
+        private static float nextNoticeClick;
+        internal static bool NoticePending => noticeStarted && noticeStage < 2;
+        private static readonly PromptData[] notices =
+        {
+            new PromptData
+            {
+                AcceptText = "Accept",
+                Message = @"<b><size=130%>THIS IS ii Reborn</size></b>
+<line-height=45%>
+</line-height>We are not iiDk² (iidk² or ii²).
+Another team runs it. Stay away.
+<line-height=45%>
+</line-height>We release only on GitHub.
+Other downloads are not ours.
+<line-height=45%>
+</line-height>Despite what some videos say,
+we are not ""ii's stupid menu"".
+<line-height=45%>
+</line-height><b>discord.gg/iidk</b>"
+            },
+            new PromptData { AcceptText = "Accept", DeclineText = "Return", Message = "Are you sure?" }
+        };
+
         public static PromptData CurrentPrompt
         {
             get 
             {
-                return prompts.Count > 0 ? prompts[0] : null;
+                return NoticePending ? notices[noticeStage] : prompts.Count > 0 ? prompts[0] : null;
             }
         }
 
@@ -5147,7 +5661,7 @@ namespace iiMenu.Menu
         private static Vector3 GunPositionSmoothed = Vector3.zero;
 
         public static GameObject GunPointer;
-        private static LineRenderer GunLine;
+        internal static LineRenderer GunLine;
 
         /// Renders a gun pointer and line from the player's target gun position.
         /// <param name="overrideLayerMask">Layer Mask</param>
@@ -5302,6 +5816,8 @@ namespace iiMenu.Menu
             if (gunPointerCollider != null)
                 Destroy(gunPointerCollider);
 
+            float visualScale = scaleWithPlayer ? GTPlayer.Instance.scale : 1f;
+            StartPosition = RebornGun.Pose(GunTransform, Up, EndPosition, visualScale, StartPosition);
             if (disableGunLine) return (Ray, GunPointer);
             if (GunLine == null)
             {
@@ -6031,6 +6547,7 @@ namespace iiMenu.Menu
             float elapsedTime = 0f;
             while (elapsedTime < 0.1f)
             {
+                if (!render || !render.gameObject.activeInHierarchy) yield break;
                 int from = buttonIndex < 0 && swapButtonColors ? 0 : 1;
                 int to = 1 - from;
 
@@ -6044,6 +6561,7 @@ namespace iiMenu.Menu
                 yield return null;
             }
 
+            if (!render || !render.gameObject.activeInHierarchy) yield break;
             ColorChanger colorChanger = render.gameObject.AddComponent<ColorChanger>();
             colorChanger.colors = buttonColors[buttonIndex < 0 && swapButtonColors ? 1 : 0];
 
@@ -6558,7 +7076,9 @@ namespace iiMenu.Menu
 
         public static string RowDescription(ButtonInfo info)
         {
-            string source = info.toolTip;
+            string source = TelemetryClient.IsModDisabled(info, out string disabledReason)
+                ? $"Disabled: {disabledReason}"
+                : info.toolTip;
 
             if (string.IsNullOrWhiteSpace(source))
                 return string.Empty;
@@ -6699,6 +7219,9 @@ namespace iiMenu.Menu
             inRoomStatus = true;
             lastRoom = PhotonNetwork.CurrentRoom.Name;
 
+            SessionLog.NotifyJoined();
+            RoomHistory.OnJoinRoom(lastRoom);
+
             if (!disableRoomNotifications)
                 NotificationManager.SendNotification($"<color=grey>[</color><color=blue>JOIN ROOM</color><color=grey>]</color> Room Code: {lastRoom}");
 
@@ -6709,10 +7232,16 @@ namespace iiMenu.Menu
 
         private static void OnLeaveRoom()
         {
+            latestJoinedPlayer = null;
+            Movement.ResetSinkingRig();
+            PlayerExtras.Clear();
             if (!inRoomStatus)
                 return;
 
             inRoomStatus = false;
+
+            SessionLog.LogSessionEnd();
+            RoomHistory.RoomLog.EndRoom();
 
             if (clearNotificationsOnDisconnect)
                 NotificationManager.ClearAllNotifications();
@@ -6754,6 +7283,7 @@ namespace iiMenu.Menu
             if (Player != NetworkSystem.Instance.LocalPlayer)
             {
                 latestJoinedPlayer = Player;
+                try { RoomHistory.RoomLog.PlayerJoined(Player.GetPlayer()); } catch { }
                 if (!disablePlayerNotifications)
                     NotificationManager.SendNotification($"<color=grey>[</color><color=green>JOIN</color><color=grey>]</color> Name: {CleanPlayerName(Player.NickName)}");
             }
@@ -6761,6 +7291,7 @@ namespace iiMenu.Menu
 
         private static void OnPlayerLeave(NetPlayer Player)
         {
+            try { RoomHistory.RoomLog.PlayerLeft(Player.GetPlayer()); } catch { }
             if (Player != NetworkSystem.Instance.LocalPlayer && !disablePlayerNotifications)
                 NotificationManager.SendNotification($"<color=grey>[</color><color=red>LEAVE</color><color=grey>]</color> Name: {CleanPlayerName(Player.NickName)}");
 
@@ -6972,10 +7503,14 @@ namespace iiMenu.Menu
         {
             if (menu != null)
             {
-                Destroy(menu);
-                menu = null;
-
-                CreateMenu();
+                if (!clickGUI && liveRoot == menu && canvasObj && canvasObj.transform.parent == menu.transform)
+                    BuildMenu(true);
+                else
+                {
+                    Destroy(menu);
+                    menu = null;
+                    CreateMenu();
+                }
             }
 
             if (reference == null) return;
@@ -7071,6 +7606,17 @@ namespace iiMenu.Menu
 
                 VRRig rig = VRRig.LocalRig ?? GorillaTagger.Instance?.offlineVRRig;
                 bool rigActive = rig != null && rig.enabled;
+
+                if (MenuTheme.Selected != ThemeId.Original)
+                {
+                    rightHand = archiveRightHand;
+                    if (MenuTheme.Selected == ThemeId.Sakura)
+                        Play2DAudio(LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Menu/Notifications/pop.ogg",
+                            "Audio/Menu/Notifications/pop.ogg"), buttonClickVolume / 10f);
+                    else
+                        PlayLocalTap(8, overlapHand ? leftOverlap : rightHand, buttonClickVolume / 10f);
+                    return;
+                }
 
                 if (themeType == 69)
                 {
@@ -7197,8 +7743,23 @@ namespace iiMenu.Menu
         /// <param name="ignoreForce">true to bypass force-related checks and restrictions during the toggle operation; otherwise, false.</param>
         public static void Toggle(string buttonText, bool fromMenu = false, bool ignoreForce = false)
         {
+            if (NoticePending && (fromMenu || buttonText == "Accept Prompt" || buttonText == "Decline Prompt" || buttonText == "Global Return"))
+            {
+                bool reread = noticeStage == 1 && buttonText == "Decline Prompt";
+                if (!fromMenu || (!reread && buttonText != "Accept Prompt") || !menu || Time.unscaledTime < nextNoticeClick) return;
+                nextNoticeClick = Time.unscaledTime + .45f;
+                noticeStage = reread ? 0 : noticeStage + 1;
+                joystickButtonSelected = 0;
+                if (!clickGUI) ReloadMenu();
+                return;
+            }
+            if (ThemeBrowser.Handle(buttonText)) return;
+            ButtonInfo changedToggle = null;
             switch (buttonText)
             {
+                case RebornPanels.MasterButton:
+                    RebornPanels.InspectMaster();
+                    break;
                 case "PreviousPage":
                 {
                     if (dynamicAnimations)
@@ -7306,8 +7867,15 @@ namespace iiMenu.Menu
                             }
                             default:
                             {
+                                if ((!target.enabled || !target.isTogglable) && TelemetryClient.IsModDisabled(target, out string disabledReason))
+                                {
+                                    target.enabled = false;
+                                    NotificationManager.SendNotification($"<color=grey>[</color><color=red>DISABLED</color><color=grey>]</color> {NoRichtextTags(target.buttonText)}: {disabledReason}");
+                                    return;
+                                }
                                 if (target.isTogglable)
                                 {
+                                    changedToggle = target;
                                     target.enabled = !target.enabled;
                                     Safety.LogModuleEvent(target.enabled ? "ENABLED" : "DISABLED", target.buttonText);
                                     if (target.enabled)
@@ -7374,6 +7942,16 @@ namespace iiMenu.Menu
                 }
             }
 
+            if (isSearching && (themed != null || layout != null) && (themed?.Category ?? layout.Category) != Buttons.CurrentCategoryIndex)
+                Settings.Search();
+            if (changedToggle != null && RefreshToggle(changedToggle)) return;
+            if ((buttonText == "NextPage" || buttonText == "PreviousPage") && RebindPage()) return;
+            if (SamePage && Buttons.CurrentCategoryName == "Music Player" &&
+                (buttonText == "Skip Track" || buttonText == "Previous Track" || buttonText == "Play / Pause"))
+            {
+                lastClickedName = "";
+                return;
+            }
             if (!clickGUI)
                 ReloadMenu();
         }
@@ -7411,6 +7989,7 @@ namespace iiMenu.Menu
         /// <param name="increment">true to apply the incremental action; false to apply the decremental action.</param>
         public static void ToggleIncremental(string buttonText, bool increment, bool reload = true)
         { 
+            if (NoticePending) return;
             ButtonInfo target = Buttons.GetIndex(buttonText);
             if (target != null)
             {
@@ -7498,12 +8077,18 @@ namespace iiMenu.Menu
                         }
                     default:
                         {
+                            if (TelemetryClient.IsModDisabled(target, out string disabledReason))
+                            {
+                                target.enabled = false;
+                                NotificationManager.SendNotification($"<color=grey>[</color><color=red>DISABLED</color><color=grey>]</color> {NoRichtextTags(target.buttonText)}: {disabledReason}");
+                                return;
+                            }
                             if (dynamicAnimations)
                                 lastClickedName = buttonText + (increment ? "+" : "-");
 
                             Safety.LogModuleEvent(increment ? "INCREMENT" : "DECREMENT", target.buttonText);
 
-                            bool boost = incrementalBoost && rightGrab;
+                            bool boost = incrementalBoost && rightGrab && buttonText != MenuTheme.Key;
                             if (increment)
                             {
                                 NotificationManager.SendNotification($"<color=grey>[</color><color=green>INCREMENT</color><color=grey>]</color> {target.toolTip}");
@@ -7573,6 +8158,22 @@ namespace iiMenu.Menu
 
         public static void UnloadMenu()
         {
+            liveRoot = null;
+            liveRows.Clear();
+            liveSource = null;
+            layout = null;
+            themed = null;
+            RebornGun.Release();
+            RebornNotices.Release();
+            TranslationManager.Release();
+            RebornPanels.ReleaseIcons();
+            RandomMods.Stop();
+            Movement.ResetSinkingRig();
+            PlayerExtras.Clear();
+            ThemeBrowser.Release();
+            ThemedMenu.Release();
+            RebornLayout.Release();
+            Visuals.OutlineInfoESP.Release();
             // Release the microphone and dispose the speech recognizers before the engine tears down,
             // leaving them alive through shutdown is what crashes the game on exit
             try { Settings.DictationOff(); }
@@ -7660,6 +8261,8 @@ namespace iiMenu.Menu
             {
                 Visuals.ClearLinePool(true);
                 Visuals.ClearNameTagPool(true);
+                Visuals.ClearArrowPool(true);
+                Visuals.ClearCustomESPs();
             }
             catch { }
             try
@@ -7796,8 +8399,7 @@ jgs \_   _/ |Oo\
         public static bool openedwithright;
         public static bool oneHand;
         public static bool clickGUI;
-        public static bool canvasLayout = false;
-        public static bool pcKeyboardToggleState;
+
 
         public static int _pageSize = 8;
         public static int PageSize
@@ -7904,7 +8506,31 @@ jgs \_   _/ |Oo\
             get => 0.8f / (PageSize + buttonOffset);
         }
 
-        public static int LastPage => Math.Max(0, (DisplayedItemCount + Math.Max(1, PageSize) - 1) / Math.Max(1, PageSize) - 1);
+        private static bool ActiveTheme => themed != null && themed.Category == Buttons.CurrentCategoryIndex && themed.Searching == isSearching;
+        private static int VisibleButtons => ThemeBrowser.Requested ? 5 : ActiveTheme
+            ? Math.Min(ThemedMenu.Capacity, Math.Max(0, themed.Count - pageNumber * ThemedMenu.Capacity))
+            : ActiveLayout
+            ? pageNumber < layout.Intro ? 0 : Math.Min(layout.Limit, Math.Max(0, layout.Count - (pageNumber - layout.Intro) * layout.Limit))
+            : PageSize;
+
+        internal static int PageForButton(int category, int index)
+        {
+            if (ThemedMenu.UsesList(category)) return index / ThemedMenu.Capacity;
+            var buttons = Buttons.buttons[category];
+            bool hasExit = !disableReturnButton && buttons.Length > 0 &&
+                buttons[0].buttonText.StartsWith("Exit ", StringComparison.Ordinal);
+            int offset = hasExit ? 1 : 0;
+            int intro = RebornLayout.Compatible() ? RebornLayout.IntroPages(category) : 0;
+            if (RebornLayout.Compatible() && RebornLayout.Eligible(Buttons.categoryNames[category], false,
+                RebornLayout.IsInspection(category), buttons.Length - offset))
+                return Math.Max(0, index - offset) / RebornLayout.PageCapacity(true) + intro;
+            return index / Math.Max(1, PageSize) + intro;
+        }
+
+        private static bool ActiveLayout => layout != null && layout.Limit > 0 &&
+            layout.Category == Buttons.CurrentCategoryIndex && layout.Searching == isSearching;
+        public static int LastPage => ThemeBrowser.Requested ? 0 : ActiveTheme ? themed.LastPage : ActiveLayout ? layout.Intro + Math.Max(0, (layout.Count - 1) / layout.Limit)
+            : Math.Max(0, (DisplayedItemCount - 1) / Math.Max(1, PageSize - (isSearching ? 1 : 0)));
 
         [Obsolete("currentCategoryIndex is obsolete. Use Buttons.CurrentCategoryIndex instead.")]
 #pragma warning disable IDE1006 // Naming Styles
@@ -8288,6 +8914,26 @@ jgs \_   _/ |Oo\
         public static TextMeshPro title;
         public static VRRig GhostRig;
         private static float ghostBodyYaw;
+        public static int ghostViewStyle;
+        public static bool ghostViewUseRigColor;
+        private static Visuals.SkinnedWireframeRenderer ghostWireframe;
+        public static Material GhostTranslucentMaterial;
+
+        public static void CycleGhostviewStyle(bool positive = true)
+        {
+            string[] names = { "Classic", "Wireframe", "Translucent Fur" };
+            ghostViewStyle = positive ? ghostViewStyle + 1 : ghostViewStyle - 1;
+            ghostViewStyle %= names.Length;
+            if (ghostViewStyle < 0)
+                ghostViewStyle = names.Length - 1;
+            Buttons.GetIndex("Ghostview Style").overlapText = "Ghostview Style <color=grey>[</color><color=green>" + names[ghostViewStyle] + "</color><color=grey>]</color>";
+        }
+
+        public static void CycleGhostviewColor()
+        {
+            ghostViewUseRigColor = !ghostViewUseRigColor;
+            Buttons.GetIndex("Ghostview Color").overlapText = "Ghostview Color <color=grey>[</color><color=green>" + (ghostViewUseRigColor ? "Rig Color" : "Menu Theme") + "</color><color=grey>]</color>";
+        }
         public static GameObject legacyGhostViewLeft;
         public static GameObject legacyGhostViewRight;
         public static Material GhostMaterial;

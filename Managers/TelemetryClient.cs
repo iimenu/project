@@ -63,7 +63,7 @@ namespace iiMenu.Managers
         private const float FallbackPollMin = 60f;
         private const float FallbackPollMax = 180f;
         private const float CfgPollKilled = 60f;
-        private const float CfgSafetyNet = 900f;
+        private const float CfgSafetyNet = 120f;
         private const int FrameMax = 4096;
 
         public static bool OutdatedVersion;
@@ -725,6 +725,7 @@ namespace iiMenu.Managers
             public bool UpdateVerified;
             public List<ModEntry> Mods;
             public List<AdminEntry> Admins;
+            public List<DisabledModEntry> DisabledMods;
             public int Generation;
         }
 
@@ -815,6 +816,7 @@ namespace iiMenu.Managers
 
                 result.Mods = VerifyMods(data["mods"] as JObject);
                 result.Admins = VerifyAdmins(data["admins"] as JObject);
+                result.DisabledMods = VerifyDisabledMods(data["disabledMods"] as JObject);
                 return result;
             }
             catch (Exception e)
@@ -872,6 +874,148 @@ namespace iiMenu.Managers
             if (result.Admins != null)
                 VerifiedAdmins.AddRange(result.Admins);
             Admin.CheckAdminGreeting();
+
+            var prevDisabled = new Dictionary<string, string>(DisabledMods, StringComparer.OrdinalIgnoreCase);
+            DisabledMods.Clear();
+            if (result.DisabledMods != null)
+            {
+                foreach (DisabledModEntry entry in result.DisabledMods)
+                {
+                    if (!string.IsNullOrEmpty(entry.MaxVersion) && IsLocalNewerThan(entry.MaxVersion))
+                        continue;
+                    DisabledMods[entry.Id] = entry.Reason;
+                }
+            }
+            bool listChanged = prevDisabled.Count != DisabledMods.Count;
+            if (!listChanged)
+            {
+                foreach (var kv in DisabledMods)
+                {
+                    if (!prevDisabled.TryGetValue(kv.Key, out string oldReason) || oldReason != kv.Value)
+                    {
+                        listChanged = true;
+                        break;
+                    }
+                }
+            }
+            EnforceDisabledMods(listChanged);
+        }
+
+        public sealed class DisabledModEntry
+        {
+            public string Id;
+            public string Reason;
+            public string MaxVersion;
+        }
+
+        public static readonly Dictionary<string, string> DisabledMods = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        private static bool IsLocalNewerThan(string maxVersion)
+        {
+            if (Version.TryParse(PluginInfo.Version, out Version localV) && Version.TryParse(maxVersion, out Version maxV))
+                return localV > maxV;
+            return false;
+        }
+
+        public static bool IsModDisabled(ButtonInfo info, out string reason)
+        {
+            reason = null;
+            if (DisabledMods.Count == 0 || info == null)
+                return false;
+            string id = Buttons.GetModId(info);
+            return !string.IsNullOrEmpty(id) && DisabledMods.TryGetValue(id, out reason);
+        }
+
+        public static void EnforceDisabledMods(bool forceReload = false)
+        {
+            if (Buttons.buttons == null)
+                return;
+
+            bool changed = false;
+            if (DisabledMods.Count > 0)
+            {
+                foreach (ButtonInfo[] list in Buttons.buttons)
+                {
+                    if (list == null)
+                        continue;
+                    foreach (ButtonInfo btn in list)
+                    {
+                        if (btn == null || !btn.enabled)
+                            continue;
+                        if (IsModDisabled(btn, out string reason))
+                        {
+                            Main.SetButtonEnabled(btn.buttonText, false);
+                            if (btn.enabled)
+                            {
+                                btn.enabled = false;
+                                if (btn.disableMethod != null)
+                                    try { btn.disableMethod.Invoke(); } catch { }
+                            }
+                            changed = true;
+                            NotificationManager.SendNotification($"<color=grey>[</color><color=red>DISABLED</color><color=grey>]</color> {Main.NoRichtextTags(btn.buttonText)}: {reason}");
+                        }
+                    }
+                }
+            }
+
+            if (changed || forceReload)
+                Main.ReloadMenu();
+        }
+
+        private static List<DisabledModEntry> VerifyDisabledMods(JObject envelope)
+        {
+            List<DisabledModEntry> parsed = new List<DisabledModEntry>();
+            if (envelope == null)
+                return parsed;
+
+            string ts = envelope["timestamp"]?.Value<string>();
+            string signature = envelope["signature"]?.Value<string>();
+            JArray entries = envelope["entries"] as JArray;
+
+            if (string.IsNullOrEmpty(ts) || string.IsNullOrEmpty(signature) || entries == null)
+                return parsed;
+
+            if (entries.Count > 128)
+                return parsed;
+
+            List<string> lines = new List<string>();
+            foreach (JToken token in entries)
+            {
+                string id = token["id"]?.Value<string>();
+                string reason = token["reason"]?.Value<string>();
+                string maxVersion = token["maxVersion"]?.Value<string>() ?? "";
+
+                if (string.IsNullOrEmpty(id) || !Regex.IsMatch(id, "^[0-9A-Fa-f]{6,64}$"))
+                {
+                    parsed.Clear();
+                    return parsed;
+                }
+                if (string.IsNullOrEmpty(reason) || reason.Length > 160 || reason.Contains('|') || reason.Contains('\n'))
+                {
+                    parsed.Clear();
+                    return parsed;
+                }
+                if (maxVersion.Length > 32 || maxVersion.Contains('|') || maxVersion.Contains('\n'))
+                {
+                    parsed.Clear();
+                    return parsed;
+                }
+
+                parsed.Add(new DisabledModEntry { Id = id, Reason = reason, MaxVersion = maxVersion });
+                lines.Add($"{id}|{reason}|{maxVersion}");
+            }
+
+            string canonical = "disabledMods\n" + string.Join("\n", lines) + "\n" + ts;
+            if (!TryVerify(canonical, signature))
+            {
+#if DEBUG
+                Dbg("disabledMods envelope rejected signature mismatch");
+#endif
+                parsed.Clear();
+                return parsed;
+            }
+
+            return parsed;
         }
 
         public sealed class ModEntry

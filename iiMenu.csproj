@@ -34,14 +34,13 @@
 
   <ItemGroup>
     <None Remove="LICENSE" />
-    <None Remove="Resources\Client\*" />
   </ItemGroup>
   <ItemGroup>
     
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Resources\Client\*" />
+    <EmbeddedResource Include="Resources\Bundles\*" Exclude="Resources\Bundles\iimenu;Resources\Bundles\hamburbur.bundle;Resources\Bundles\sakura.bundle;Resources\Bundles\untitled.bundle;Resources\Bundles\rebornmenu.bundle" LogicalName="iiMenu.Resources.Bundles.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

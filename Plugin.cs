@@ -112,6 +112,10 @@ namespace iiMenu
 
         private void OnApplicationQuitting()
         {
+            try { SessionLog.LogSessionEnd("quit"); } catch { }
+            try { RoomHistory.RoomLog.EndRoom(); } catch { }
+            try { PlayerDatabase.Flush(); } catch { }
+            try { MenuStats.Flush(); } catch { }
             try { TelemetryClient.Shutdown(); } catch { }
             try { IiServersManager.ShutdownForGameExit(); } catch { }
         }
@@ -134,14 +138,24 @@ namespace iiMenu
             Loader.AddComponent<CoroutineManager>();
             Loader.AddComponent<NotificationManager>();
             Loader.AddComponent<CustomBoardManager>();
-            Loader.AddComponent<FrameProfiler>();
-            Loader.AddComponent<UI>();
+            FrameProfiler.Enabled = File.Exists($"{PluginInfo.BaseDirectory}/iiMenu_EnableDiagnostics.txt") &&
+                !File.Exists($"{PluginInfo.BaseDirectory}/iiMenu_DisableFrameLog.txt");
+            if (FrameProfiler.Enabled) Loader.AddComponent<FrameProfiler>();
+            Loader.AddComponent<MenuStatsTracker>();
+            try { iiMenu.Mods.ProximityVoice.UpdateRadiusLabel(); } catch { }
+            try { KeyboardSettings.SyncLabels(); } catch { }
 
             DontDestroyOnLoad(Loader);
 
+            MenuBundleDownloads.Request("iimenu", success =>
+            {
+                if (success) Loader.AddComponent<UI>();
+                else LogManager.LogError("Menu UI bundle download failed; the menu could not be initialized.");
+            });
+
             TelemetryClient.EnsureStarted();
 
-            if (CoroutineManager.instance != null)
+            if (FrameProfiler.Enabled && CoroutineManager.instance != null)
                 CoroutineManager.instance.StartCoroutine(iiMenu.Mods.Important.MapStateReport());
         }
 

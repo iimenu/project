@@ -701,6 +701,7 @@ namespace iiMenu.Managers
         public static void Postfix()
         {
             CheckAdminGreeting();
+            Mods.Visuals.ApplyRigESPLateUpdate();
 
             if (!PhotonNetwork.InRoom)
             {

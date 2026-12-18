@@ -34,6 +34,10 @@ namespace iiMenu.Utilities
             }
             try
             {
+                string localPath = MenuBundleDownloads.PathFor("iimenu");
+                if (File.Exists(localPath))
+                    assetBundle = AssetBundle.LoadFromFile(localPath);
+                if (assetBundle) return;
                 Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"{PluginInfo.ClientResourcePath}.iimenu");
                 if (stream != null)
                     assetBundle = AssetBundle.LoadFromStream(stream);

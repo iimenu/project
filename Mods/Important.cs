@@ -955,10 +955,8 @@ exit";
                         bool success = _icon.LoadImage(snap.Art);
                         if (!success) { UnityEngine.Debug.LogError("Failed to LoadImage for SMTC Art! Length: " + snap.Art.Length); }
                     }
-                    else
-                        _icon = null;
                 }
-                return _icon;
+                return snap.Art == null ? null : _icon;
             }
         }
 

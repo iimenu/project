@@ -57,6 +57,27 @@ namespace iiMenu.Classes.Menu
 			    (collider != buttonCollider && collider != lKeyCollider && collider != rKeyCollider) || joystickMenu ||
 			    menu == null) return;
 
+			if (collider == buttonCollider)
+			{
+				Vector3 pos = collider.transform.position;
+				Collider ownCol = GetComponent<Collider>();
+				if (ownCol == null) return;
+				float ownDist = Vector3.SqrMagnitude(pos - ownCol.ClosestPoint(pos));
+				if (ownDist > 0.004f) return;
+
+				ButtonCollider[] all = menu.GetComponentsInChildren<ButtonCollider>(false);
+				for (int i = 0; i < all.Length; i++)
+				{
+					ButtonCollider other = all[i];
+					if (other == null || other == this || !other.interactable) continue;
+					Collider otherCol = other.GetComponent<Collider>();
+					if (otherCol == null) continue;
+					float otherDist = Vector3.SqrMagnitude(pos - otherCol.ClosestPoint(pos));
+					if (otherDist + 0.00001f < ownDist)
+						return;
+				}
+			}
+
 			PressFromMouse();
 		}
 

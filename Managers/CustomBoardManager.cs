@@ -840,12 +840,9 @@ namespace iiMenu.Managers
             public GameObject overlay;
             public Material overlayMaterial;
             public Material overlayArchive;
-            public int reapplies;
-            public bool loggedOverwrite;
         }
 
         private static Dictionary<Renderer, ScreenTarget> screenTargets = new Dictionary<Renderer, ScreenTarget>();
-        private static readonly HashSet<Renderer> loggedScreenDiagnostics = new HashSet<Renderer>();
         private static float nextScreenPass;
         private static readonly HashSet<int> scannedScenes = new HashSet<int>();
         private static readonly Dictionary<int, int> sceneScanPasses = new Dictionary<int, int>();
@@ -912,7 +909,6 @@ namespace iiMenu.Managers
                     .ToDictionary(entry => entry.Key, entry => entry.Value);
 
                 List<Renderer> sceneRenderers = new List<Renderer>();
-                List<Renderer> candidates = new List<Renderer>();
 
                 for (int i = 0; i < SceneManager.sceneCount; i++)
                 {
@@ -952,43 +948,6 @@ namespace iiMenu.Managers
                     if (!ScreenNames.Contains(NormalizedName(renderer.transform)))
                         continue;
 
-                    candidates.Add(renderer);
-                }
-
-                bool needsDiagnostic = false;
-
-                foreach (Renderer renderer in candidates)
-                {
-                    if (loggedScreenDiagnostics.Contains(renderer))
-                        continue;
-
-                    needsDiagnostic = true;
-                    break;
-                }
-
-                Dictionary<Material, int> materialUse = null;
-
-                if (needsDiagnostic)
-                {
-                    materialUse = new Dictionary<Material, int>();
-
-                    foreach (Renderer renderer in sceneRenderers)
-                    {
-                        if (renderer == null)
-                            continue;
-
-                        Material material = renderer.sharedMaterial;
-
-                        if (material == null)
-                            continue;
-
-                        materialUse.TryGetValue(material, out int used);
-                        materialUse[material] = used + 1;
-                    }
-                }
-
-                foreach (Renderer renderer in candidates)
-                {
                     if (!screenTargets.ContainsKey(renderer))
                     {
                         screenTargets[renderer] = new ScreenTarget
@@ -996,14 +955,9 @@ namespace iiMenu.Managers
                             renderer = renderer,
                             originals = CaptureScreenMaterials(renderer)
                         };
-
-                        LogManager.Log($"Orange board: screen matched {PathOf(renderer.transform)}");
                     }
 
                     ApplyScreenTint(screenTargets[renderer]);
-
-                    if (materialUse != null)
-                        LogScreenDiagnostic(renderer, materialUse);
                 }
             }
             catch { }
@@ -1067,14 +1021,6 @@ namespace iiMenu.Managers
                 if (tinted)
                     return;
 
-                target.reapplies++;
-
-                if (target.reapplies > 120 && !target.loggedOverwrite)
-                {
-                    target.loggedOverwrite = true;
-                    LogManager.Log($"Orange board: screen material keeps getting replaced {PathOf(renderer.transform)}");
-                }
-
                 Material[] tintedMaterials = new Material[target.originals.Length];
 
                 for (int i = 0; i < tintedMaterials.Length; i++)
@@ -1133,8 +1079,6 @@ namespace iiMenu.Managers
                 meshRenderer.receiveShadows = false;
                 meshRenderer.sharedMaterial = BoardMaterial;
                 target.overlayMaterial = BoardMaterial;
-
-                LogManager.Log($"Orange board: screen overlay {PathOf(renderer.transform)} size=({width:F2},{height:F2})");
             }
 
             target.overlay.SetActive(true);
@@ -1144,7 +1088,6 @@ namespace iiMenu.Managers
             if (target.overlayMaterial != BoardMaterial)
             {
                 target.overlayMaterial = BoardMaterial;
-
                 MeshRenderer meshRenderer = target.overlay.GetComponent<MeshRenderer>();
                 if (meshRenderer != null)
                     meshRenderer.sharedMaterial = BoardMaterial;
@@ -1263,23 +1206,6 @@ namespace iiMenu.Managers
 
             target.overlay = null;
             target.overlayMaterial = null;
-        }
-
-        private static void LogScreenDiagnostic(Renderer renderer, Dictionary<Material, int> materialUse)
-        {
-            if (renderer == null || !loggedScreenDiagnostics.Add(renderer))
-                return;
-
-            Mesh mesh = GetScreenMesh(renderer);
-            Material material = renderer.sharedMaterial;
-            int sharedBy = 0;
-
-            if (material != null)
-                materialUse.TryGetValue(material, out sharedBy);
-
-            LogManager.Log($"Screen diag {PathOf(renderer.transform)}: {renderer.GetType().Name} enabled={renderer.enabled} active={renderer.gameObject.activeInHierarchy} " +
-                $"mesh={(mesh == null ? "none" : mesh.name)} verts={(mesh == null ? 0 : mesh.vertexCount)} meshSize={(mesh == null ? Vector3.zero : mesh.bounds.size)} worldSize={renderer.bounds.size} scale={renderer.transform.lossyScale} " +
-                $"mat={(material == null ? "none" : material.name)} sharedBy={sharedBy} shader={(material == null || material.shader == null ? "none" : material.shader.name)} atlas={(material != null && material.HasProperty("_BaseMap_Atlas") ? "yes" : "no")}");
         }
 
         private static string PathOf(Transform target)

@@ -66,49 +66,59 @@ namespace iiMenu.Mods
                 lastPressedKeys.Add(KeyCode.Q);
 
             if (!isKeyboardPc)
+                SpawnKeyboardObject();
+            else
+                EnsureKeyboardHandColliders();
+        }
+
+        public static void SpawnKeyboardObject()
+        {
+            if (VRKeyboard == null)
             {
-                if (VRKeyboard == null)
+                VRKeyboard = LoadObject<GameObject>("VRKeyboard");
+                VRKeyboard.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
+                VRKeyboard.transform.rotation = GorillaTagger.Instance.bodyCollider.transform.rotation;
+
+                menuSpawnPosition = VRKeyboard.transform.Find("MenuSpawnPosition").gameObject;
+                VRKeyboard.transform.Find("Canvas").AddComponent<ColorChanger>().colors = textColors[1];
+
+                float kbScale = (scaleWithPlayer ? GTPlayer.Instance.scale * menuScale : menuScale) * KeyboardSettings.CurrentScale;
+                VRKeyboard.transform.localScale *= kbScale;
+                menuSpawnPosition.transform.localScale *= kbScale;
+
+                ColorChanger backgroundColorChanger = VRKeyboard.transform.Find("Background").gameObject.AddComponent<ColorChanger>();
+                backgroundColorChanger.colors = backgroundColor;
+
+                foreach (GameObject key in VRKeyboard.transform.Find("Seperate").Children()
+                    .Select(t => t.gameObject)
+                    .Concat(new[] { VRKeyboard.transform.Find("Keys/default").gameObject }))
                 {
-                    VRKeyboard = LoadObject<GameObject>("VRKeyboard");
-                    VRKeyboard.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
-                    VRKeyboard.transform.rotation = GorillaTagger.Instance.bodyCollider.transform.rotation;
-
-                    menuSpawnPosition = VRKeyboard.transform.Find("MenuSpawnPosition").gameObject;
-                    VRKeyboard.transform.Find("Canvas").AddComponent<ColorChanger>().colors = textColors[1];
-
-                    VRKeyboard.transform.localScale *= scaleWithPlayer ? GTPlayer.Instance.scale * menuScale : menuScale;
-                    menuSpawnPosition.transform.localScale *= scaleWithPlayer ? GTPlayer.Instance.scale * menuScale : menuScale;
-
-                    ColorChanger backgroundColorChanger = VRKeyboard.transform.Find("Background").gameObject.AddComponent<ColorChanger>();
-                    backgroundColorChanger.colors = backgroundColor;
-
-                    foreach (GameObject key in VRKeyboard.transform.Find("Seperate").Children()
-                        .Select(t => t.gameObject)
-                        .Concat(new[] { VRKeyboard.transform.Find("Keys/default").gameObject }))
-                    {
-                        ColorChanger keyColorChanger = key.AddComponent<ColorChanger>();
-                        keyColorChanger.colors = buttonColors[0];
-                    }
-
-                    if (shouldOutline)
-                        OutlineObject(VRKeyboard.transform.Find("Background").gameObject, true);
-
-                    var keys = new[] { "Numbers", "Letters", "Special", "Seperate" }
-                        .Select(name => VRKeyboard.transform.Find(name))
-                        .Where(t => t != null)
-                        .SelectMany(t => t.Children())
-                        .Select(t => t.gameObject);
-
-                    foreach (GameObject v in keys)
-                    {
-                        v.AddComponent<KeyboardKey>().key = v.name;
-                        v.layer = 2;
-
-                        if (shouldOutline)
-                            OutlineObject(v, true);
-                    }
+                    ColorChanger keyColorChanger = key.AddComponent<ColorChanger>();
+                    keyColorChanger.colors = buttonColors[0];
                 }
+
+                var keys = new[] { "Numbers", "Letters", "Special", "Seperate" }
+                    .Select(name => VRKeyboard.transform.Find(name))
+                    .Where(t => t != null)
+                    .SelectMany(t => t.Children())
+                    .Select(t => t.gameObject);
+
+                foreach (GameObject v in keys)
+                {
+                    v.AddComponent<KeyboardKey>().key = v.name;
+                    v.layer = 2;
+
+                    if (KeyboardSettings.Outline && shouldOutline)
+                        OutlineObject(v, true);
+                }
+
+                KeyboardSettings.ApplyToKeyboard(VRKeyboard);
             }
+            EnsureKeyboardHandColliders();
+        }
+
+        private static void EnsureKeyboardHandColliders()
+        {
 
             if (lKeyReference == null)
             {
@@ -387,8 +397,41 @@ namespace iiMenu.Mods
             Buttons.CurrentCategoryName = "Main";
         }
 
+        static int rosterHash;
+        static float nextRosterCheck;
+
+        static int RosterHash()
+        {
+            if (!PhotonNetwork.InRoom || NetworkSystem.Instance == null) return 0;
+            int hash = 17;
+            foreach (var player in NetworkSystem.Instance.PlayerListOthers)
+            {
+                if (player == null) continue;
+                var rig = GetVRRigFromPlayer(player);
+                hash = unchecked(hash * 31 + player.GetHashCode());
+                hash = unchecked(hash * 31 + (player.NickName?.GetHashCode() ?? 0));
+                if (rig) hash = unchecked(hash * 31 + ((Color32)rig.playerColor).GetHashCode());
+            }
+            return hash;
+        }
+
+        internal static void RefreshRoster()
+        {
+            if (Time.unscaledTime < nextRosterCheck || NetworkSystem.Instance == null) return;
+            nextRosterCheck = Time.unscaledTime + .45f;
+            if (rosterHash != RosterHash()) BuildRoster();
+        }
+
         public static void PlayersTab()
         {
+            if (isSearching) Search();
+            BuildRoster();
+            Buttons.CurrentCategoryName = "Players";
+        }
+
+        static void BuildRoster()
+        {
+            rosterHash = RosterHash();
             List<ButtonInfo> buttons = new List<ButtonInfo> {
                 new ButtonInfo {
                     buttonText = "Exit Players",
@@ -398,24 +441,29 @@ namespace iiMenu.Mods
                 }
             };
 
-            if (!PhotonNetwork.InRoom)
+            if (!PhotonNetwork.InRoom || NetworkSystem.Instance == null)
                 buttons.Add(new ButtonInfo { buttonText = "Not in a Room", label = true });
             else
             {
                 for (int i = 0; i < NetworkSystem.Instance.PlayerListOthers.Length; i++)
                 {
                     NetPlayer player = NetworkSystem.Instance.PlayerListOthers[i];
+                    if (player == null) continue;
                     string playerColor = "#ffffff";
                     try
                     {
-                        playerColor = $"#{ColorToHex(GetVRRigFromPlayer(player).playerColor)}";
+                        var tint = GetVRRigFromPlayer(player).playerColor;
+                        var background = buttonColors[0].GetCurrentColor();
+                        if (Mathf.Abs(tint.grayscale - background.grayscale) < .32f)
+                            tint = Color.Lerp(tint, background.grayscale < .5f ? Color.white : Color.black, .72f);
+                        playerColor = $"#{ColorToHex(tint)}";
                     }
                     catch { }
 
                     buttons.Add(new ButtonInfo
                     {
                         buttonText = $"PlayerButton{i}",
-                        overlapText = $"<color={playerColor}>" + player.NickName + "</color>",
+                        overlapText = $"<color={playerColor}>" + (string.IsNullOrWhiteSpace(player.NickName) ? $"Player {i+1}" : player.NickName.Replace("<","").Replace(">","")) + "</color>",
                         method =() => NavigatePlayer(player),
                         isTogglable = false,
                         toolTip = $"See information on the player {player.NickName}."
@@ -424,11 +472,31 @@ namespace iiMenu.Mods
             }
 
             Buttons.buttons[Buttons.GetCategory("Players")] = buttons.ToArray();
-            Buttons.CurrentCategoryName = "Players";
+        }
+
+        internal static NetPlayer InspectedPlayer { get; private set; }
+        internal static ButtonInfo[] InspectionButtons { get; private set; }
+
+        internal static void RefreshInspection()
+        {
+            if (InspectedPlayer == null || InspectionButtons == null) return;
+            var rig = PhotonNetwork.InRoom ? GetVRRigFromPlayer(InspectedPlayer) : null;
+            foreach (var item in InspectionButtons)
+            {
+                switch (item.buttonText)
+                {
+                    case "Player Name": item.overlapText = $"Name: {InspectedPlayer.NickName}"; break;
+                    case "Player Color": item.overlapText = rig ? $"Color: {rig.playerColor.ToRichRGBString()}" : "Color: -"; break;
+                    case "Player Platform": item.overlapText = rig ? $"Platform: {InspectedPlayer.Platform}" : "Platform: Offline"; break;
+                    case "Player FPS": item.overlapText = rig ? $"FPS: {rig.fps}" : "FPS: -"; break;
+                }
+            }
         }
 
         public static void NavigatePlayer(NetPlayer player)
         {
+            if (isSearching) Search();
+            InspectedPlayer = player;
             string targetName = player.NickName;
 
             VRRig playerRig = GetVRRigFromPlayer(player) ?? null;
@@ -585,7 +653,11 @@ namespace iiMenu.Mods
                             buttonText = "Player Color",
                             overlapText =
                                 $"Color: {playerColor.ToRichRGBString()}",
-                            method = () => ChangeColor(playerColor),
+                            method = () =>
+                            {
+                                var current = GetVRRigFromPlayer(player);
+                                if (current) ChangeColor(current.playerColor);
+                            },
                             isTogglable = false,
                             toolTip = $"Sets your color to the same as {targetName}."
                         },
@@ -606,8 +678,14 @@ namespace iiMenu.Mods
                         new ButtonInfo
                         {
                             buttonText = "Player Creation Date",
-                            overlapText =
-                                $"Creation Date: {GetCreationDate(player.UserId, creationDate => { Buttons.GetIndex("Player Creation Date").overlapText = $"Creation Date: {creationDate}"; ReloadMenu(); })}",
+                            overlapText = "Creation Date: " + (string.IsNullOrEmpty(player.UserId) ? "-" :
+                                GetCreationDate(player.UserId, creationDate =>
+                                {
+                                    if (InspectedPlayer != player || !RebornLayout.IsInspection(Buttons.CurrentCategoryIndex)) return;
+                                    var date = Array.Find(InspectionButtons, b => b.buttonText == "Player Creation Date");
+                                    if (date == null) return;
+                                    date.overlapText = "Creation Date: " + creationDate;
+                                })),
                             label = true
                         },
                         new ButtonInfo
@@ -626,7 +704,8 @@ namespace iiMenu.Mods
                     }
                 );
 
-            Buttons.buttons[Buttons.GetCategory("Temporary Category")] = buttons.ToArray();
+            InspectionButtons = buttons.ToArray();
+            Buttons.buttons[Buttons.GetCategory("Temporary Category")] = InspectionButtons;
             Buttons.CurrentCategoryName = "Temporary Category";
         }
 
@@ -1111,25 +1190,20 @@ exit 0";
         }
         public static void SetTheme(int id)
         {
-            themeType = id - 1;
-            ChangeMenuTheme(true);
+            themeType = MenuTheme.Normalize(id);
+            MenuTheme.Set(ThemeId.Original);
+            ApplyMenuTheme();
         }
 
         public static void ChangeMenuTheme(bool increment = true)
         {
-            if (increment)
-                themeType++;
-            else
-                themeType--;
+            MenuTheme.Cycle(increment);
+            ApplyMenuTheme();
+            if (hasLoadedPreferences) SavePreferences();
+        }
 
-            const int themeCount = 70;
-
-            if (themeType > themeCount)
-                themeType = 1;
-
-            if (themeType < 1)
-                themeType = themeCount;
-
+        private static void ApplyMenuTheme()
+        {
             if (Buttons.GetIndex("Custom Menu Theme").enabled)
                 return;
 
@@ -1157,9 +1231,32 @@ exit 0";
                 }
             }
 
+            Palette(themeType, out backgroundColor, out buttonColors, out textColors);
+            if (themeType == 7)
+                Buttons.GetIndex("Thin Menu").enabled = thinMenu = true;
+        }
+
+        internal static void ChooseTheme(int index)
+        {
+            var custom = Buttons.GetIndex("Custom Menu Theme");
+            if (custom.enabled)
+            {
+                custom.enabled = false;
+                custom.disableMethod?.Invoke();
+            }
+            MenuTheme.Select(index);
+            ApplyMenuTheme();
+            if (hasLoadedPreferences) SavePreferences();
+        }
+
+        internal static void Palette(int themeType, out ExtGradient backgroundColor,
+            out ExtGradient[] buttonColors, out ExtGradient[] textColors)
+        {
+            backgroundColor = null;
+            buttonColors = textColors = null;
             switch (themeType)
             {
-                case 1: // Orange
+                case 1: // OG
                     backgroundColor = new ExtGradient
                     {
                         colors = ExtGradient.GetSimpleGradient(new Color32(255, 128, 0, 128), new Color32(255, 102, 0, 128))
@@ -1384,8 +1481,6 @@ exit 0";
                             colors = ExtGradient.GetSolidGradient(new Color32(255, 190, 125, 255))
                         }
                     };
-                    Buttons.GetIndex("Thin Menu").enabled = true;
-                    thinMenu = true;
                     break;
                 case 8: // Player Material
                     backgroundColor = new ExtGradient
@@ -3443,7 +3538,7 @@ exit 0";
             }
         }
 
-        private static int menuScaleIndex = 10;
+        internal static int menuScaleIndex = 10;
         public static void ChangeMenuScale(bool positive = true)
         {
             if (positive)
@@ -4369,8 +4464,7 @@ exit 0";
 
         public static void FixTheme()
         {
-            themeType--;
-            ChangeMenuTheme();
+            ApplyMenuTheme();
         }
 
         public static void CustomMenuBackground()
@@ -4970,8 +5064,7 @@ exit 0";
         public static void AnnoyingModeOff()
         {
             annoyingMode = false;
-            themeType--;
-            ChangeMenuTheme();
+            ApplyMenuTheme();
         }
 
         public static void DisablePageButtons()
@@ -6033,7 +6126,7 @@ exit 0";
                 accept.GetOrAddComponent<UIColorChanger>().colors = buttonColors[0];
                 accept.GetComponent<Button>().onClick.AddListener(() =>
                 {
-                    Toggle("Accept Prompt");
+                    Toggle("Accept Prompt", NoticePending);
                     PlayButtonSound();
                     ReloadMenu();
                 });
@@ -6498,77 +6591,6 @@ exit 0";
             }
         }
 
-        public static IEnumerator MenuIntroCoroutine()
-        {
-            if (Time.time < timeMenuStarted)
-                yield return new WaitForSeconds(1f);
-
-            float fps = 1f / Time.unscaledDeltaTime;
-            yield return new WaitUntil(() => { fps = Mathf.Lerp(fps, 1f / Time.unscaledDeltaTime, 0.1f); return fps > 30f; });
-
-            GameObject menuIntro = LoadObject<GameObject>("Intro");
-
-            menuIntro.transform.position = GorillaTagger.Instance.bodyCollider.transform.position;
-            menuIntro.transform.rotation = GorillaTagger.Instance.bodyCollider.transform.rotation;
-
-            VideoPlayer videoPlayer = menuIntro.transform.Find("Video").GetComponent<VideoPlayer>();
-            ParticleSystem particleSystem = menuIntro.transform.Find("Particles").GetComponent<ParticleSystem>();
-
-            Color backgroundColor = Color.white;
-            Fun.HueShift(Color.white);
-
-            var main = particleSystem.main; // ????
-            main.startColor = new ParticleSystem.MinMaxGradient(
-                Main.backgroundColor.GetColor(0)
-            );
-
-            void EndImmediately()
-            {
-                Fun.HueShift(Color.clear);
-                Object.Destroy(menuIntro);
-            }
-
-            float timeout = 0f;
-
-            while (!videoPlayer.isPrepared)
-            {
-                timeout += Time.deltaTime;
-                if (timeout > 5f)
-                {
-                    EndImmediately();
-                    yield break;
-                }
-                yield return null;
-            }
-
-            bool videoEnded = false;
-            videoPlayer.Play();
-            videoPlayer.loopPointReached += (_) => videoEnded = true;
-
-            yield return new WaitUntil(() => videoEnded);
-
-            float fadeEnd = Time.time + 1f;
-            Color transparentColor = backgroundColor;
-            transparentColor.a = 0f;
-
-            while (Time.time < fadeEnd)
-            {
-                float t = 1f - (fadeEnd - Time.time);
-                Fun.HueShift(Color.Lerp(backgroundColor, transparentColor, t));
-                videoPlayer.gameObject.GetComponent<Renderer>().material.color = Color.Lerp(Color.white, Color.clear, t);
-                main.startColor = new ParticleSystem.MinMaxGradient(
-                    Color.Lerp(main.startColor.color, Color.clear, t)
-                );
-
-                yield return null;
-            }
-
-            EndImmediately();
-        }
-
-        public static void MenuIntro() =>
-            CoroutineManager.instance.StartCoroutine(MenuIntroCoroutine());
-
         public static void ResetVoiceCommandsKeywords()
         {
             if (!File.Exists($"{PluginInfo.BaseDirectory}/iiMenu_Keywords.txt"))
@@ -6593,7 +6615,7 @@ exit 0";
             {
                 foreach (ButtonInfo v in buttonlist)
                 {
-                    if (!v.detected && v.enabled && !v.hideFromArraylist && v.buttonText != "Save Preferences")
+                    if (!v.detected && v.enabled && !RandomMods.Temporary(v) && !v.hideFromArraylist && v.buttonText != "Save Preferences")
                     {
                         if (enabledtext == "")
                             enabledtext += v.buttonText;
@@ -6739,7 +6761,7 @@ exit 0";
                 bindingtext + "\n" +
                 quickActionString + "\n" +
                 rebindingtext + "\n" +
-                skipButtonString;
+                skipButtonString + "\n" + MenuTheme.Preference;
 
             return finaltext;
         }
@@ -6788,9 +6810,11 @@ exit 0";
             string[] textData = text.Replace("\r", "").Split('\n');
 
             string[] activebuttons = GetPreferenceLine(textData, 0).Split(";;");
+            MenuTheme.Restore(GetPreferenceLine(textData, 10), Array.IndexOf(activebuttons, RebornLayout.AssetSwitch) >= 0, GetPreferenceInt(textData, 4, 1));
             for (int index = 0; index < activebuttons.Length; index++)
             {
-                if (string.IsNullOrEmpty(activebuttons[index]))
+                if (string.IsNullOrEmpty(activebuttons[index]) || activebuttons[index] == RebornLayout.AssetSwitch ||
+                    activebuttons[index] == "Use Original Menu")
                     continue;
 
                 if (Buttons.GetIndex(activebuttons[index]) == null)
@@ -6809,7 +6833,7 @@ exit 0";
             foreach (string favorite in GetPreferenceLine(textData, 1).Split(";;"))
             {
                 if (!string.IsNullOrEmpty(favorite) && Buttons.GetIndex(favorite) != null)
-                    favorites.Add(favorite);
+                    favorites.Add(Buttons.GetIndex(favorite).buttonText);
             }
 
             try
@@ -7061,8 +7085,7 @@ exit 0";
                 pageButtonType = 1;
                 buttonOffset = 2;
             }
-            themeType = GetPreferenceInt(textData, 4, 1) - 1;
-            Toggle("Change Menu Theme");
+            ApplyMenuTheme();
             fontCycle = GetPreferenceInt(textData, 5, 1) - 1;
             Toggle("Change Font Type");
 

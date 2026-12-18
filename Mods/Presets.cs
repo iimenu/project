@@ -32,11 +32,10 @@ namespace iiMenu.Mods
                 "Fix Rig Colors",
             };
 
-            themeType = 29;
+            Settings.SetTheme(30);
             pageButtonType = 1;
             fontCycle = -1;
 
-            Settings.ChangeMenuTheme();
             Settings.ChangePageType();
             Settings.ChangeFontType();
 
@@ -112,11 +111,10 @@ namespace iiMenu.Mods
                 "Obnoxious Tag"
             };
 
-            themeType = 33;
+            Settings.SetTheme(34);
             pageButtonType = 1;
             fontCycle = -1;
 
-            Settings.ChangeMenuTheme();
             Settings.ChangePageType();
             Settings.ChangeFontType();
 
@@ -137,11 +135,10 @@ namespace iiMenu.Mods
                 "Disable Ghostview"
             };
 
-            themeType = 31;
+            Settings.SetTheme(32);
             pageButtonType = 1;
             fontCycle = 0;
 
-            Settings.ChangeMenuTheme();
             Settings.ChangePageType();
             Settings.ChangeFontType();
 
@@ -164,11 +161,10 @@ namespace iiMenu.Mods
                 "Show Anti Cheat Reports <color=grey>[</color><color=green>Self</color><color=grey>]</color>"
             };
 
-            themeType = 34;
+            Settings.SetTheme(35);
             pageButtonType = 1;
             fontCycle = 0;
 
-            Settings.ChangeMenuTheme();
             Settings.ChangePageType();
             Settings.ChangeFontType();
 

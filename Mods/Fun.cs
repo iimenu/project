@@ -67,6 +67,119 @@ namespace iiMenu.Mods
         public static void UpsideDownHead() =>
             VRRig.LocalRig.head.trackingRotationOffset.z = 180f;
 
+        private static VRRig upsideDownHeadTarget;
+        private static VRRig spinningHeadTarget;
+
+        private static void UpdateWhileShootHeadTarget(ref VRRig target)
+        {
+            if (!GetGunInput(false))
+            {
+                target = null;
+                return;
+            }
+
+            var GunData = RenderGun();
+            if (GetGunInput(true))
+            {
+                VRRig hitRig = GetRigFromHit(GunData.Ray);
+                if (hitRig != null)
+                    target = hitRig;
+            }
+            else
+                target = null;
+        }
+
+        public static void UpsideDownHeadGun() =>
+            UpdateWhileShootHeadTarget(ref upsideDownHeadTarget);
+
+        public static void DisableUpsideDownHeadGun() =>
+            upsideDownHeadTarget = null;
+
+        public static void SpinningHeadGun() =>
+            UpdateWhileShootHeadTarget(ref spinningHeadTarget);
+
+        public static void DisableSpinningHeadGun() =>
+            spinningHeadTarget = null;
+
+        private const float FaceInWallEmbedDepth = 0.02f;
+        private const float FaceInWallMaxDistance = 25f;
+        public static bool faceInWallApplied;
+
+        public static void FaceInWallGun()
+        {
+            if (!GetGunInput(false) || VRRig.LocalRig == null || VRRig.LocalRig.head == null || VRRig.LocalRig.head.rigTarget == null)
+            {
+                DisableFaceInWallGun();
+                return;
+            }
+
+            RaycastHit ray = RenderGun().Ray;
+            if (!GetGunInput(true) || ray.collider == null || ray.distance > FaceInWallMaxDistance || Mathf.Abs(ray.normal.y) > 0.9f || GetRigFromHit(ray) != null)
+            {
+                DisableFaceInWallGun();
+                return;
+            }
+
+            VRRig.LocalRig.enabled = false;
+            Quaternion faceRot = Quaternion.LookRotation(ray.normal, Vector3.up);
+            Quaternion bodyRot = faceRot * Quaternion.Euler(-16f, 0f, 0f);
+            Vector3 desiredHeadPos = ray.point - ray.normal * FaceInWallEmbedDepth;
+
+            VRRig.LocalRig.transform.rotation = bodyRot;
+            VRRig.LocalRig.head.rigTarget.rotation = faceRot;
+
+            Vector3 currentHeadPos = VRRig.LocalRig.headMesh != null
+                ? VRRig.LocalRig.headMesh.transform.position
+                : VRRig.LocalRig.head.rigTarget.position;
+            VRRig.LocalRig.transform.position += desiredHeadPos - currentHeadPos;
+
+            Vector3 hiddenLeftPos = desiredHeadPos - ray.normal * 0.25f - Vector3.up * 0.5f;
+            Vector3 hiddenRightPos = hiddenLeftPos;
+            if (VRRig.LocalRig.leftHand?.rigTarget != null)
+                VRRig.LocalRig.leftHand.rigTarget.SetPositionAndRotation(hiddenLeftPos, bodyRot);
+            if (VRRig.LocalRig.rightHand?.rigTarget != null)
+                VRRig.LocalRig.rightHand.rigTarget.SetPositionAndRotation(hiddenRightPos, bodyRot);
+            if (VRRig.LocalRig.leftHandTransform != null)
+                VRRig.LocalRig.leftHandTransform.SetPositionAndRotation(hiddenLeftPos, bodyRot);
+            if (VRRig.LocalRig.rightHandTransform != null)
+                VRRig.LocalRig.rightHandTransform.SetPositionAndRotation(hiddenRightPos, bodyRot);
+
+            GorillaIK localIK = VRRig.LocalRig.GetComponent<GorillaIK>();
+            if (localIK != null)
+            {
+                localIK.OverrideTargetPos(true, hiddenLeftPos);
+                localIK.OverrideTargetPos(false, hiddenRightPos);
+            }
+
+            faceInWallApplied = true;
+        }
+
+        public static void DisableFaceInWallGun()
+        {
+            if (!faceInWallApplied)
+                return;
+
+            faceInWallApplied = false;
+            if (VRRig.LocalRig != null)
+            {
+                VRRig.LocalRig.GetComponent<GorillaIK>()?.ClearOverrides();
+                VRRig.LocalRig.enabled = true;
+            }
+        }
+
+        public static void ApplyHeadGunEffects(VRRig rig)
+        {
+            if (upsideDownHeadTarget == null && spinningHeadTarget == null)
+                return;
+            if (rig == null || rig.head == null || rig.head.rigTarget == null)
+                return;
+
+            if (rig == upsideDownHeadTarget)
+                rig.head.rigTarget.localRotation *= Quaternion.Euler(0f, 0f, 180f);
+            if (rig == spinningHeadTarget)
+                rig.head.rigTarget.localRotation *= Quaternion.Euler(0f, (Time.time * headSpinSpeed * 30f) % 360f, 0f);
+        }
+
         public static void BrokenNeck() =>
             VRRig.LocalRig.head.trackingRotationOffset.z = 90f;
 
@@ -9082,5 +9195,7 @@ $@"{largeNewLine}
 
             RPCProtection();
         }
+
+
     }
 }
