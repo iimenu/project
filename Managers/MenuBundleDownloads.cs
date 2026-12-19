@@ -12,7 +12,6 @@ namespace iiMenu.Managers
         const string BaseUrl = "https://raw.githubusercontent.com/poopoovr/iiMenu-Resources/main/";
         static readonly Dictionary<string, string> Hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            { "iireborn_gun", "7d27e90d523b7a042f73be7e8ce0f6dbcfbfc2f85db6a36e032c16c3632ed850" },
             { "hamburbur.bundle", "e3f5e53e419010394fbbdbdaee8958873333e3a0b69f12f12b069a36bc4211b9" },
             { "iimenu", "dc0b79cdbd00a7fb0e2dba8bb04c705e55ea21c17dd95443d297b7d0881c33b5" },
             { "rebornmenu.bundle", "4789112004e76bbcc24e5649b6f5b62629c204baa5262ad5822f83e3efba1a4c" },
@@ -22,9 +21,7 @@ namespace iiMenu.Managers
         static readonly Dictionary<string, List<Action<bool>>> Callbacks = new Dictionary<string, List<Action<bool>>>(StringComparer.OrdinalIgnoreCase);
 
         internal static bool IsRemote(string name) => Hashes.ContainsKey(name);
-        internal static string PathFor(string name) => Path.GetFullPath(name == "iireborn_gun"
-            ? Path.Combine(PluginInfo.BaseDirectory, name)
-            : Path.Combine(PluginInfo.BaseDirectory, "Resources", "Bundles", name));
+        internal static string PathFor(string name) => Path.GetFullPath(Path.Combine(PluginInfo.BaseDirectory, "Resources", "Bundles", name));
         internal static string ThemeBundle(int index) => index switch
         {
             1 => "untitled.bundle",

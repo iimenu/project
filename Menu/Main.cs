@@ -1827,7 +1827,6 @@ namespace iiMenu.Menu
                 LogManager.LogError($"Error with prefix at {exc.StackTrace}: {exc.Message}");
             }
 
-            if (!GunSpawned || RebornGun.PointerOnly) RebornGun.Hide();
             FrameProfiler.End();
         }
 
@@ -5833,16 +5832,6 @@ we are not ""ii's stupid menu"".
             if (gunPointerCollider != null)
                 Destroy(gunPointerCollider);
 
-            float visualScale = scaleWithPlayer ? GTPlayer.Instance.scale : 1f;
-            Vector3 gripCenter = GunTransform.position;
-            if (!RebornGun.PointerOnly && GiveGunTarget == null)
-            {
-                var local = VRRig.LocalRig;
-                var palm = local ? (SwapGunHand ? local.leftHandTransform : local.rightHandTransform) : null;
-                gripCenter = local && local.enabled && palm ? palm.position :
-                    ControllerUtilities.GetTrueHandPosition(SwapGunHand).position;
-            }
-            StartPosition = RebornGun.Pose(gripCenter, Up, EndPosition, visualScale, StartPosition);
             if (disableGunLine) return (Ray, GunPointer);
             if (GunLine == null)
             {
@@ -8191,7 +8180,6 @@ we are not ""ii's stupid menu"".
             liveSource = null;
             layout = null;
             themed = null;
-            RebornGun.Release();
             RebornNotices.Release();
             TranslationManager.Release();
             RebornPanels.ReleaseIcons();

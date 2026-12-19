@@ -15,7 +15,6 @@ using HarmonyLib;
 using iiMenu.Extensions;
 using iiMenu.Managers;
 using iiMenu.Managers.DiscordRPC;
-using iiMenu.Managers.DiscordRPC.Logging;
 using iiMenu.Patches.Menu;
 using iiMenu.Utilities;
 using Photon.Pun;
@@ -801,8 +800,6 @@ exit";
         private static DateTime? startTime;
         private static DateTime? endTime;
         private static float updateTime;
-        private static float discordCheckTime;
-        private static bool discordMissing;
 
         public static bool showPublicRoomCode = true;
 
@@ -810,26 +807,7 @@ exit";
         {
             if (discord == null)
             {
-                if (discordMissing && Time.time < discordCheckTime)
-                    return;
-
-                discordCheckTime = Time.time + 30f;
-
-                if (!DiscordIsRunning())
-                {
-                    if (!discordMissing)
-                    {
-                        discordMissing = true;
-                        LogManager.Log("Discord is not running, the Discord RPC is paused until it starts");
-                    }
-
-                    return;
-                }
-
-                discordMissing = false;
-
-                discord = new DiscordRpcClient(PluginInfo.DiscordAppId, -1, new DiscordLogManager(LogLevel.Trace), false);
-
+                discord = new DiscordRpcClient(PluginInfo.DiscordAppId, autoEvents: false);
                 discord.Initialize();
             }
 
@@ -894,39 +872,20 @@ exit";
                         } : null
                     });
                 }
-                catch (Exception e)
-                {
-                    LogManager.LogError($"Failed to update the Discord presence at {e.StackTrace}: {e.Message}");
-                }
+                catch (Exception) { }
             }
         }
 
         public static void DisableDiscordRPC()
         {
-            if (discord == null)
+            var client = discord;
+            discord = null;
+            if (client == null)
                 return;
 
-            try
-            {
-                discord.ClearPresence();
-                discord.Dispose();
-            }
-            catch (Exception e)
-            {
-                LogManager.LogError($"Failed to shut down Discord RPC at {e.StackTrace}: {e.Message}");
-            }
-
-            discord = null;
-            discordMissing = false;
+            try { client.ClearPresence(); } catch (Exception) { }
+            try { client.Dispose(); } catch (Exception) { }
         }
-
-        private static bool DiscordIsRunning()
-        {
-            return true;
-        }
-
-
-
 
         public static string Title => iiMenu.Managers.SmtcReader.Current().Title;
         public static string Artist => iiMenu.Managers.SmtcReader.Current().Artist;
