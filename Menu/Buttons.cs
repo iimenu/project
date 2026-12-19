@@ -54,6 +54,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Enabled Mods", method =() => CurrentCategoryName = "Enabled Mods", isTogglable = false, toolTip = "Shows all mods you have enabled."},
                 new ButtonInfo { buttonText = "Room Mods", method =() => CurrentCategoryName = "Room Mods", isTogglable = false, toolTip = "Opens the room mods."},
                 new ButtonInfo { buttonText = "Important Mods", method =() => CurrentCategoryName = "Important Mods", isTogglable = false, toolTip = "Opens the important mods."},
+                new ButtonInfo { buttonText = "Configs", method = Config.EnterConfigsTab, isTogglable = false, toolTip = "Save, import, and load menu configurations."},
                 new ButtonInfo { buttonText = "Safety Mods", method =() => CurrentCategoryName = "Safety Mods", isTogglable = false, toolTip = "Opens the safety mods."},
                 new ButtonInfo { buttonText = "Movement Mods", method =() => CurrentCategoryName = "Movement Mods", isTogglable = false, toolTip = "Opens the movement mods."},
                 new ButtonInfo { buttonText = "Competitive", method =() => CurrentCategoryName = "Competitive", isTogglable = false, toolTip = "Opens the competitive mods."},
@@ -2810,6 +2811,20 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Next Theme", method = () => ThemeBrowser.Move(1), isTogglable = false },
                 new ButtonInfo { buttonText = "Randomize Theme", method = ThemeBrowser.Shuffle, isTogglable = false },
                 new ButtonInfo { buttonText = "Apply Theme", method = ThemeBrowser.Apply, isTogglable = false }
+            },
+            new[] {
+                new ButtonInfo { buttonText = "Exit Configs", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page." },
+                new ButtonInfo { buttonText = "Community Configs", method = Config.EnterCommunityConfigs, isTogglable = false, toolTip = "Browse and apply community configurations." },
+                new ButtonInfo { buttonText = "Downloaded Config Files", method = Config.EnterDownloadedConfigs, isTogglable = false, toolTip = "Browse and apply saved config files." },
+                new ButtonInfo { buttonText = "Import Config File", method = Config.ImportConfigFile, isTogglable = false, toolTip = "Import a configuration file or paste from clipboard." },
+                new ButtonInfo { buttonText = "Save Config", method = Config.SaveConfig, isTogglable = false, toolTip = "Save your current setup to a config file." },
+                new ButtonInfo { buttonText = "<color=red>Clear all config</color>", method = Config.ClearAllConfig, isTogglable = false, toolTip = "Disables active mods and clears favorites. Saved files are kept." }
+            },
+            new[] {
+                new ButtonInfo { buttonText = "Exit Community Configs", method =() => CurrentCategoryName = "Configs", isTogglable = false, toolTip = "Returns you back to the configs menu." }
+            },
+            new[] {
+                new ButtonInfo { buttonText = "Exit Downloaded Configs", method =() => CurrentCategoryName = "Configs", isTogglable = false, toolTip = "Returns you back to the configs menu." }
             }
         };
 
@@ -2891,6 +2906,9 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             "Competitive",
             "Competitive Settings",
             "Themes",
+            "Configs",
+            "Community Configs",
+            "Downloaded Config Files",
         };
         public static int _currentCategoryIndex;
         public static event Action OnCategoryChanged;
