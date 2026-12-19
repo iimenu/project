@@ -43,7 +43,7 @@ namespace iiMenu.Menu
                             {
                                 loading = false;
                                 if (!success) retryAt = Time.unscaledTime + 10f;
-                                else if (resource != "iireborn_gun" && Plugin.MenuReady) Main.ReloadMenu();
+                                else if (Plugin.MenuReady) Main.ReloadMenu();
                             });
                             return null;
                         }
@@ -150,62 +150,6 @@ namespace iiMenu.Menu
             if (bundle) bundle.Unload(true);
             bundle = null;
             failed = false;
-        }
-    }
-
-    internal static class RebornGun
-    {
-        static readonly RebornAsset Asset = new RebornAsset("iireborn_gun", "iiRebornGun");
-        static GameObject model;
-        static Transform grip, muzzle;
-        internal static bool PointerOnly;
-
-        internal static void Hide()
-        {
-            if (model && model.activeSelf) model.SetActive(false);
-        }
-
-        internal static Vector3 Pose(Vector3 gripCenter, Vector3 up, Vector3 end, float scale, Vector3 fallback)
-        {
-            if (PointerOnly) { Hide(); return fallback; }
-            if (!model)
-            {
-                model = Asset.Create();
-                if (!model) return fallback;
-                grip = model.transform.Find("GripPoint");
-                muzzle = model.transform.Find("MuzzlePoint");
-                if (!grip || !muzzle)
-                {
-                    Asset.Fail(model, new InvalidOperationException("Missing attachment points"));
-                    model = null;
-                    return fallback;
-                }
-            }
-            Vector3 aim = end - gripCenter;
-            if (aim.sqrMagnitude < .000001f) { Hide(); return fallback; }
-            if (Vector3.Cross(aim.normalized, up).sqrMagnitude < .0001f)
-                up = Mathf.Abs(aim.normalized.y) < .99f ? Vector3.up : Vector3.forward;
-            Quaternion rotation = Quaternion.LookRotation(aim, up);
-            const float GunFitScale = 1.22f;
-            float gunScale = scale * GunFitScale;
-            Vector3 barrel = (muzzle.localPosition - grip.localPosition) * gunScale;
-            float forwardSquared = aim.sqrMagnitude - barrel.x * barrel.x - barrel.y * barrel.y;
-            if (forwardSquared <= barrel.z * barrel.z) { Hide(); return fallback; }
-            Vector3 localAim = new Vector3(barrel.x, barrel.y, Mathf.Sqrt(forwardSquared));
-            rotation *= Quaternion.FromToRotation(localAim, Vector3.forward);
-            model.transform.localScale = Vector3.one * gunScale;
-            model.transform.SetPositionAndRotation(gripCenter - rotation * (grip.localPosition * gunScale), rotation);
-            if (!model.activeSelf) model.SetActive(true);
-            return muzzle.position;
-        }
-
-        internal static void Release()
-        {
-            Hide();
-            if (model) Object.Destroy(model);
-            model = null;
-            grip = muzzle = null;
-            Asset.Release();
         }
     }
 
