@@ -67,6 +67,119 @@ namespace iiMenu.Mods
         public static void UpsideDownHead() =>
             VRRig.LocalRig.head.trackingRotationOffset.z = 180f;
 
+        private static VRRig upsideDownHeadTarget;
+        private static VRRig spinningHeadTarget;
+
+        private static void UpdateWhileShootHeadTarget(ref VRRig target)
+        {
+            if (!GetGunInput(false))
+            {
+                target = null;
+                return;
+            }
+
+            var GunData = RenderGun();
+            if (GetGunInput(true))
+            {
+                VRRig hitRig = GetRigFromHit(GunData.Ray);
+                if (hitRig != null)
+                    target = hitRig;
+            }
+            else
+                target = null;
+        }
+
+        public static void UpsideDownHeadGun() =>
+            UpdateWhileShootHeadTarget(ref upsideDownHeadTarget);
+
+        public static void DisableUpsideDownHeadGun() =>
+            upsideDownHeadTarget = null;
+
+        public static void SpinningHeadGun() =>
+            UpdateWhileShootHeadTarget(ref spinningHeadTarget);
+
+        public static void DisableSpinningHeadGun() =>
+            spinningHeadTarget = null;
+
+        private const float FaceInWallEmbedDepth = 0.02f;
+        private const float FaceInWallMaxDistance = 25f;
+        public static bool faceInWallApplied;
+
+        public static void FaceInWallGun()
+        {
+            if (!GetGunInput(false) || VRRig.LocalRig == null || VRRig.LocalRig.head == null || VRRig.LocalRig.head.rigTarget == null)
+            {
+                DisableFaceInWallGun();
+                return;
+            }
+
+            RaycastHit ray = RenderGun().Ray;
+            if (!GetGunInput(true) || ray.collider == null || ray.distance > FaceInWallMaxDistance || Mathf.Abs(ray.normal.y) > 0.9f || GetRigFromHit(ray) != null)
+            {
+                DisableFaceInWallGun();
+                return;
+            }
+
+            VRRig.LocalRig.enabled = false;
+            Quaternion faceRot = Quaternion.LookRotation(ray.normal, Vector3.up);
+            Quaternion bodyRot = faceRot * Quaternion.Euler(-16f, 0f, 0f);
+            Vector3 desiredHeadPos = ray.point - ray.normal * FaceInWallEmbedDepth;
+
+            VRRig.LocalRig.transform.rotation = bodyRot;
+            VRRig.LocalRig.head.rigTarget.rotation = faceRot;
+
+            Vector3 currentHeadPos = VRRig.LocalRig.headMesh != null
+                ? VRRig.LocalRig.headMesh.transform.position
+                : VRRig.LocalRig.head.rigTarget.position;
+            VRRig.LocalRig.transform.position += desiredHeadPos - currentHeadPos;
+
+            Vector3 hiddenLeftPos = desiredHeadPos - ray.normal * 0.25f - Vector3.up * 0.5f;
+            Vector3 hiddenRightPos = hiddenLeftPos;
+            if (VRRig.LocalRig.leftHand?.rigTarget != null)
+                VRRig.LocalRig.leftHand.rigTarget.SetPositionAndRotation(hiddenLeftPos, bodyRot);
+            if (VRRig.LocalRig.rightHand?.rigTarget != null)
+                VRRig.LocalRig.rightHand.rigTarget.SetPositionAndRotation(hiddenRightPos, bodyRot);
+            if (VRRig.LocalRig.leftHandTransform != null)
+                VRRig.LocalRig.leftHandTransform.SetPositionAndRotation(hiddenLeftPos, bodyRot);
+            if (VRRig.LocalRig.rightHandTransform != null)
+                VRRig.LocalRig.rightHandTransform.SetPositionAndRotation(hiddenRightPos, bodyRot);
+
+            GorillaIK localIK = VRRig.LocalRig.GetComponent<GorillaIK>();
+            if (localIK != null)
+            {
+                localIK.OverrideTargetPos(true, hiddenLeftPos);
+                localIK.OverrideTargetPos(false, hiddenRightPos);
+            }
+
+            faceInWallApplied = true;
+        }
+
+        public static void DisableFaceInWallGun()
+        {
+            if (!faceInWallApplied)
+                return;
+
+            faceInWallApplied = false;
+            if (VRRig.LocalRig != null)
+            {
+                VRRig.LocalRig.GetComponent<GorillaIK>()?.ClearOverrides();
+                VRRig.LocalRig.enabled = true;
+            }
+        }
+
+        public static void ApplyHeadGunEffects(VRRig rig)
+        {
+            if (upsideDownHeadTarget == null && spinningHeadTarget == null)
+                return;
+            if (rig == null || rig.head == null || rig.head.rigTarget == null)
+                return;
+
+            if (rig == upsideDownHeadTarget)
+                rig.head.rigTarget.localRotation *= Quaternion.Euler(0f, 0f, 180f);
+            if (rig == spinningHeadTarget)
+                rig.head.rigTarget.localRotation *= Quaternion.Euler(0f, (Time.time * headSpinSpeed * 30f) % 360f, 0f);
+        }
+
         public static void BrokenNeck() =>
             VRRig.LocalRig.head.trackingRotationOffset.z = 90f;
 
@@ -2395,6 +2508,61 @@ namespace iiMenu.Mods
             }
             else
                 VoiceManager.Get().PostProcessors.Remove("Lag");
+        }
+
+        public static void ClearMicrophone(bool status)
+        {
+            ButtonInfo button = Buttons.GetIndex("Legacy Microphone");
+            if (button.enabled)
+            {
+                NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> You are using Legacy Microphone. This mod does not support using the old microphone system.");
+                button.enabled = false;
+                return;
+            }
+
+            if (status)
+            {
+                if (VoiceManager.Get().PostProcessors.ContainsKey("ClearMic"))
+                    return;
+
+                const float gateOpen = 0.02f;
+                const float gateClose = 0.008f;
+                const float targetLevel = 0.5f;
+                const float maxGain = 6f;
+
+                float envelope = 0f;
+                float agcGain = 1f;
+
+                VoiceManager.Get().PostProcessors["ClearMic"] = buffer =>
+                {
+                    for (int i = 0; i < buffer.Length; i++)
+                    {
+                        float sample = buffer[i];
+                        float abs = Mathf.Abs(sample);
+
+                        envelope = Mathf.Lerp(envelope, abs, abs > envelope ? 0.4f : 0.001f);
+
+                        float gate = envelope >= gateOpen ? 1f
+                            : envelope <= gateClose ? 0f
+                            : Mathf.InverseLerp(gateClose, gateOpen, envelope);
+
+                        float desired = Mathf.Clamp(targetLevel / Mathf.Max(envelope, 0.0001f), 1f, maxGain);
+                        agcGain = Mathf.Lerp(agcGain, desired, 0.0008f);
+
+                        float y = sample * gate * agcGain;
+
+                        if (y > 1f) y = 1f - 1f / (1f + y);
+                        else if (y < -1f) y = -1f + 1f / (1f - y);
+                        if (float.IsNaN(y) || float.IsInfinity(y)) y = 0f;
+
+                        buffer[i] = y;
+                    }
+                };
+            }
+            else
+            {
+                VoiceManager.Get().PostProcessors.Remove("ClearMic");
+            }
         }
 
         public static void MuteMicrophone(bool mute)
@@ -9026,6 +9194,66 @@ $@"{largeNewLine}
             }
 
             RPCProtection();
+        }
+
+        private static readonly string[] randomModsPool = {
+            "Monke Light", "Gamesense Ring", "Info Watch", "Jump Predictions", "Ghost Trail",
+            "Mic Volume Bars", "Past Steps", "Audio Visualizer", "Minimap", "Velocity Overlay",
+            "Ping Overlay", "FPS Overlay", "Time Overlay", "Nearby Overlay", "Playtime Overlay",
+            "Big Head Monkeys", "Big Hands Monkeys", "Spinning Monkeys", "Upside Down Monkes",
+            "Short Monkeys", "Tall Monkeys", "Small Monkeys", "Big Monkeys", "Flat Monkeys",
+            "2D Monkeys", "Cosmetics Only Monkeys", "Player Color Codes", "Platform Indicators",
+            "Voice Indicators", "Name Tags", "FPS Name Tags", "Velocity Name Tags", "Ping Name Tags",
+            "Platform Name Tags", "Halo ESP", "Jump Prediction ESP", "Heartbeat Sensor ESP",
+            "Last Joined Chams", "Last Joined Box ESP", "Casual Player Arrows", "Casual Tracers",
+            "Casual Breadcrumbs", "Casual Bone ESP", "Casual Hollow Box ESP", "FOV Cone ESP"
+        };
+        private static readonly List<ButtonInfo> randomModsOwned = new List<ButtonInfo>(10);
+
+        internal static bool IsRandomModTemporary(ButtonInfo b) => b.buttonText == "Random Mods" || randomModsOwned.Contains(b);
+
+        internal static void StartRandomMods()
+        {
+            if (randomModsOwned.Count != 0) return;
+            var choices = new List<ButtonInfo>();
+            foreach (string name in randomModsPool)
+            {
+                ButtonInfo b = Buttons.GetIndex(name);
+                if (b != null && !b.enabled && b.isTogglable && !b.detected && b.disableMethod != null &&
+                    !TelemetryClient.IsModDisabled(b, out _) && !choices.Contains(b)) choices.Add(b);
+            }
+            while (randomModsOwned.Count < 10 && choices.Count > 0)
+            {
+                int i = Random.Range(0, choices.Count);
+                ButtonInfo b = choices[i];
+                choices.RemoveAt(i);
+                b.enabled = true;
+                try
+                {
+                    b.enableMethod?.Invoke();
+                    if (b.enabled) randomModsOwned.Add(b);
+                    else DisableRandomMod(b);
+                }
+                catch (Exception ex) { LogManager.LogError(ex); DisableRandomMod(b); }
+            }
+            if (randomModsOwned.Count == 10) return;
+            StopRandomMods();
+            Buttons.GetIndex("Random Mods").enabled = false;
+            NotificationManager.SendNotification("Random Mods needs ten available mods");
+        }
+
+        private static void DisableRandomMod(ButtonInfo b)
+        {
+            b.enabled = false;
+            try { b.disableMethod?.Invoke(); }
+            catch (Exception ex) { LogManager.LogError(ex); }
+        }
+
+        internal static void StopRandomMods()
+        {
+            for (int i = randomModsOwned.Count - 1; i >= 0; i--)
+                if (randomModsOwned[i].enabled) DisableRandomMod(randomModsOwned[i]);
+            randomModsOwned.Clear();
         }
     }
 }

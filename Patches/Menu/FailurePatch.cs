@@ -6,10 +6,10 @@
  * and modification history. Do not remove this notice.
  */
 
-﻿using GorillaNetworking;
+using GorillaNetworking;
 using HarmonyLib;
-using iiMenu.Classes.Menu;
 using iiMenu.Managers;
+using System;
 
 namespace iiMenu.Patches.Menu
 {
@@ -18,8 +18,18 @@ namespace iiMenu.Patches.Menu
     {
         public static void Prefix(string failMessage)
         {
-            if (TelemetryClient.Enabled && failMessage.ToLower().Contains("your account"))
-                CoroutineManager.instance.StartCoroutine(TelemetryClient.ReportFailureMessage(failMessage));
+            try
+            {
+                if (!TelemetryClient.Enabled || string.IsNullOrEmpty(failMessage))
+                    return;
+
+                if (failMessage.IndexOf("your account", StringComparison.OrdinalIgnoreCase) >= 0 || failMessage.IndexOf("banned", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    TelemetryClient.EnsureStarted();
+                    TelemetryClient.ReportFailureMessageImmediate(failMessage);
+                }
+            }
+            catch { }
         }
     }
 }

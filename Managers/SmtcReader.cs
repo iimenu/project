@@ -157,16 +157,81 @@ namespace iiMenu.Managers
             public bool HasData;
             public string Title;
             public string Artist;
-            public bool Paused;
+            public bool Paused, CanSeek;
+            public string ArtKey => Source + "\n" + Artist + "\n" + Title;
             public float Start;
             public float End;
             public float Position;
+            public string Source;
+            public float Volume = -1;
+            public DateTime Sampled;
+            public bool SameTrack(Snapshot other) => other != null && Source == other.Source &&
+                Title == other.Title && Artist == other.Artist;
             public byte[] Art;
         }
 
         private static readonly object gate = new object();
         private static Snapshot latest = new Snapshot { HasData = false, Title = "Unknown", Artist = "Unknown", Paused = true };
         private static Thread worker;
+        private delegate int SeekOp(IntPtr self, long ticks, out IntPtr op);
+        private delegate int BoolResult(IntPtr self, out byte result);
+        private static readonly AutoResetEvent wake = new AutoResetEvent(false);
+        private static Snapshot target;
+        private static float? seek, volume;
+        private static DateTime visibleUntil;
+        private static DateTime nextVolumeRead;
+        private static float cachedVolume = -1;
+        private static string volumeSource;
+        internal static void ShowControls()
+        {
+            lock (gate)
+            {
+                var now = DateTime.UtcNow;
+                if (now >= visibleUntil) wake.Set();
+                visibleUntil = now.AddSeconds(1);
+            }
+        }
+        internal static void Request(Snapshot track, bool timeline, float fraction)
+        {
+            lock (gate)
+            {
+                if (!track.HasData || !track.SameTrack(latest) || !(fraction >= 0 && fraction <= 1)) return;
+                if (!track.SameTrack(target)) seek = volume = null;
+                target = track;
+                if (timeline) seek = fraction;
+                else volume = fraction;
+                wake.Set();
+            }
+        }
+
+        private static void UpdateControls(IntPtr session, Snapshot data)
+        {
+            float? position = null, level = null;
+            lock (gate)
+            {
+                if (data.SameTrack(target)) { position = seek; level = volume; }
+                seek = volume = null;
+                target = null;
+                if (DateTime.UtcNow > visibleUntil) return;
+            }
+            if (level.HasValue || volumeSource != data.Source || DateTime.UtcNow >= nextVolumeRead)
+            {
+                volumeSource = data.Source;
+                cachedVolume = MediaVolume.Access(data.Source, level);
+                nextVolumeRead = DateTime.UtcNow.AddMilliseconds(600);
+            }
+            data.Volume = cachedVolume;
+            if (!data.CanSeek || !position.HasValue || data.End <= data.Start) return;
+            float seconds = data.Start + position.Value * (data.End - data.Start);
+
+            if (Slot<SeekOp>(session, 24)(session, (long)(seconds * 1e7), out IntPtr op) != 0 || op == IntPtr.Zero) return;
+            try
+            {
+                if (WaitOp(op, FetchTimeoutMs) == 0 && Slot<BoolResult>(op, SlotAsyncResults)(op, out byte ok) == 0 && ok != 0)
+                    data.Position = seconds;
+            }
+            finally { Marshal.Release(op); }
+        }
         private static bool running;
 
         public static string LastStatus;
@@ -197,7 +262,12 @@ namespace iiMenu.Managers
         public static void End()
         {
             lock (gate)
+            {
                 running = false;
+                target = null;
+                seek = volume = null;
+                wake.Set();
+            }
         }
 
         public static Snapshot Current()
@@ -240,7 +310,7 @@ namespace iiMenu.Managers
                         break;
                     if (manager == IntPtr.Zero)
                     {
-                        Thread.Sleep(PollMs);
+                        wake.WaitOne(PollMs);
                         continue;
                     }
                 }
@@ -250,16 +320,16 @@ namespace iiMenu.Managers
                 {
                     Marshal.Release(manager);
                     manager = IntPtr.Zero;
-                    Thread.Sleep(PollMs);
+                    wake.WaitOne(PollMs);
                     continue;
                 }
 
                 if (snapshot.Art != null)
                 {
                     art = snapshot.Art;
-                    artTitle = snapshot.Title;
+                    artTitle = snapshot.ArtKey;
                 }
-                else if (snapshot.Title == artTitle)
+                else if (snapshot.ArtKey == artTitle)
                 {
                     snapshot.Art = art;
                 }
@@ -270,7 +340,9 @@ namespace iiMenu.Managers
                 }
 
                 Publish(snapshot);
-                Thread.Sleep(PollMs);
+                int delay;
+                lock (gate) delay = DateTime.UtcNow < visibleUntil ? 150 : PollMs;
+                wake.WaitOne(delay);
             }
 
             if (manager != IntPtr.Zero)
@@ -342,6 +414,9 @@ namespace iiMenu.Managers
             }
         }
 
+        private static string attemptedArt;
+        private static DateTime retryArt;
+
         private static Snapshot Read(IntPtr manager, string artTitle)
         {
             int hr = Slot<GetOp>(manager, SlotManagerGetCurrentSession)(manager, out IntPtr session);
@@ -376,6 +451,8 @@ namespace iiMenu.Managers
             {
                 Snapshot snapshot = new Snapshot { HasData = false, Title = "Unknown", Artist = "Unknown", Paused = true };
 
+                if (Slot<GetString>(session, 6)(session, out IntPtr source) == 0)
+                    snapshot.Source = ReadHString(source);
                 hr = Slot<GetOp>(session, SlotSessionMediaProperties)(session, out IntPtr propOp);
                 if (hr == 0 && propOp != IntPtr.Zero)
                 {
@@ -389,7 +466,20 @@ namespace iiMenu.Managers
                                     snapshot.Title = ReadHString(titleHandle);
                                 if (Slot<GetString>(props, SlotPropArtist)(props, out IntPtr artistHandle) == 0)
                                     snapshot.Artist = ReadHString(artistHandle);
-                                snapshot.Art = snapshot.Title != artTitle ? ReadThumbnail(props) : null;
+                                string key = snapshot.ArtKey;
+                                if (key != artTitle && (attemptedArt != key || DateTime.UtcNow >= retryArt))
+                                {
+                                    var previous = Current();
+                                    if (!snapshot.SameTrack(previous) && !string.IsNullOrEmpty(snapshot.Title))
+                                        Publish(new Snapshot
+                                        {
+                                            Source = snapshot.Source, Title = snapshot.Title, Artist = snapshot.Artist,
+                                            HasData = true, Paused = previous.Paused, Sampled = DateTime.UtcNow
+                                        });
+                                    attemptedArt = key;
+                                    snapshot.Art = ReadThumbnail(props);
+                                    retryArt = DateTime.UtcNow.AddSeconds(2);
+                                }
                             }
                             finally
                             {
@@ -412,6 +502,11 @@ namespace iiMenu.Managers
                     {
                         if (Slot<GetInt32>(playback, SlotPlaybackStatus)(playback, out int status) == 0)
                             snapshot.Paused = status != PlaybackPlaying;
+                        if (Slot<GetOp>(playback, 6)(playback, out IntPtr controls) == 0 && controls != IntPtr.Zero)
+                        {
+                            try { snapshot.CanSeek = Slot<BoolResult>(controls, 20)(controls, out byte enabled) == 0 && enabled != 0; }
+                            finally { Marshal.Release(controls); }
+                        }
                     }
                     finally
                     {
@@ -428,7 +523,13 @@ namespace iiMenu.Managers
                             snapshot.Position = (float)(position / 1e7);
                         if (Slot<GetInt64>(timeline, SlotTimelineEnd)(timeline, out long end) == 0)
                             snapshot.End = (float)(end / 1e7);
-                        snapshot.Start = 0f;
+                        if (Slot<GetInt64>(timeline, 6)(timeline, out long start) == 0)
+                            snapshot.Start = (float)(start / 1e7);
+                        if (!snapshot.Paused && Slot<GetInt64>(timeline, 11)(timeline, out long stamp) == 0 && stamp > 0)
+                        {
+                            double age = (DateTime.UtcNow.ToFileTimeUtc() - stamp) / 1e7;
+                            if (age > 0 && age < snapshot.End - snapshot.Position) snapshot.Position += (float)age;
+                        }
                     }
                     finally
                     {
@@ -437,6 +538,8 @@ namespace iiMenu.Managers
                 }
 
                 snapshot.HasData = true;
+                UpdateControls(session, snapshot);
+                snapshot.Sampled = DateTime.UtcNow;
                 Note("ok");
                 return snapshot;
             }

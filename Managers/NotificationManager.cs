@@ -58,8 +58,19 @@ namespace iiMenu.Managers
             LogManager.Log("Notifications loaded");
         }
 
+        private void LateUpdate()
+        {
+            if (Instance == this && notificationText)
+            {
+                bool visible = !disableNotifications && !(menu && menu.activeInHierarchy);
+                if (notificationText.enabled != visible) notificationText.enabled = visible;
+                if (visible) RebornNotices.Update(notificationText);
+            }
+        }
+
         private void OnDestroy()
         {
+            if (Instance == this) RebornNotices.Release();
             if (Instance == this)
                 Instance = null;
             foreach (Coroutine c in clearCoroutines)
@@ -113,7 +124,9 @@ namespace iiMenu.Managers
             rotation.y = -270f;
             canvasRect.rotation = Quaternion.Euler(rotation);
 
-            textMaterial = new Material(Shader.Find("GUI/Text Shader"));
+            Shader guiShader = Shader.Find("GUI/Text Shader");
+            if (guiShader != null)
+                textMaterial = new Material(guiShader);
 
             notificationText = CreateText(canvas.transform, new Vector3(-1f, -1f, -0.5f),
                 new Vector2(450f, 210f), 30, TextAlignmentOptions.BottomLeft);
@@ -140,7 +153,8 @@ namespace iiMenu.Managers
             text.overflowMode = anchor == TextAlignmentOptions.BottomLeft ? TextOverflowModes.Overflow : TextOverflowModes.Truncate;
             text.rectTransform.localScale = new Vector3(0.00333333333f, 0.00333333333f, 0.33333333f);
             text.rectTransform.localPosition = localPos;
-            text.material = textMaterial;
+            if (textMaterial != null)
+                text.material = textMaterial;
             text.characterSpacing = -9f;
 
             return text;
@@ -415,7 +429,9 @@ namespace iiMenu.Managers
 
                 notificationText = notificationText.TrimEnd('\n', '\r');
 
-                if (PreviousNotifi == notificationText && stackNotifications)
+                bool repeated = PreviousNotifi == notificationText && stackNotifications &&
+                    !string.IsNullOrEmpty(NotificationManager.notificationText.text);
+                if (repeated)
                 {
                     NotifiCounter++;
 
@@ -433,7 +449,7 @@ namespace iiMenu.Managers
                     }
 
                     if (clearCoroutines.Count > 0)
-                        CancelClear(clearCoroutines[0]);
+                        CancelClear(clearCoroutines[^1]);
                 }
                 else
                 {
@@ -461,6 +477,7 @@ namespace iiMenu.Managers
                     NotificationManager.notificationText.SafeSetText(NotificationManager.notificationText.text.ToUpper());
 
                 NotificationManager.notificationText.richText = !noRichText;
+                RebornNotices.Push(NotificationManager.notificationText, clearTime, repeated);
 
                 if (narrateNotifications)
                     NarrateText(NoRichtextTags(noPrefix ? RemovePrefix(notificationText) : notificationText));
@@ -482,6 +499,7 @@ namespace iiMenu.Managers
         /// are no longer relevant.</remarks>
         public static void ClearAllNotifications()
         {
+            RebornNotices.Clear();
             notificationText.SafeSetText("");
 
             foreach (Coroutine coroutine in clearCoroutines)

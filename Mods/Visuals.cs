@@ -6003,6 +6003,212 @@ namespace iiMenu.Mods
             outlineRenderers.Clear();
         }
 
+        public static class OutlineInfoESP
+        {
+            sealed class Entry
+            {
+                public readonly OutlineInfoView View = new OutlineInfoView();
+                public float NextData;
+                public bool Visible;
+            }
+
+            static readonly Dictionary<VRRig, Entry> Players = new Dictionary<VRRig, Entry>();
+            static readonly List<VRRig> Departed = new List<VRRig>();
+            static readonly Plane[] Frustum = new Plane[6];
+            static AssetBundle bundle;
+            static Shader stroke;
+            internal static Shader SkinnedStroke;
+            static bool attempted;
+
+            internal static Shader Stroke()
+            {
+                if (attempted) return stroke;
+                attempted = true;
+                try
+                {
+                    using var stream = typeof(Visuals).Assembly.GetManifestResourceStream("iiMenu.Resources.Bundles.outlineinfo.bundle");
+                    using var reader = new System.IO.BinaryReader(stream);
+                    bundle = AssetBundle.LoadFromMemory(reader.ReadBytes(checked((int)stream.Length)));
+                    if (bundle) stroke = bundle.LoadAsset<Shader>("OutlineInfo");
+                    if (bundle) SkinnedStroke = bundle.LoadAsset<Shader>("SkinnedStroke");
+                    if (!stroke || !stroke.isSupported) stroke = null;
+                }
+                catch (Exception ex)
+                {
+                    LogManager.LogError(ex.Message);
+                }
+                return stroke;
+            }
+
+            static string Clean(string value)
+            {
+                string text = (value ?? "").Replace("\n", "").Replace("\r", "").Trim().ToUpperInvariant();
+                return text.Length > 12 ? text.Substring(0, 12) : text;
+            }
+
+            static void UpdateData(VRRig rig, Entry entry)
+            {
+                var player = rig.GetPlayer();
+                string platform = player?.Platform?.ToLowerInvariant();
+                string badges = "";
+                if (platform == "steam" || platform == "pc") badges = "<color=#CA82FF>[pc]</color>";
+                else if (platform == "oculus" || platform == "meta" || platform == "quest" || platform == "standalone")
+                    badges = "<color=#49DDFB>[oculus]</color>";
+                if (rig.IsCosmeticOwned("LBAAK.")) badges += " <color=#A6F546>[stick]</color>";
+                if (rig.IsCosmeticOwned("LBAAD.")) badges += " <color=#A6F546>[admin]</color>";
+                string nickname = Clean(player?.SanitizedNickName ?? player?.NickName ?? rig.playerNameVisible);
+                entry.View.Data(nickname, player?.UserId, badges.Trim());
+            }
+
+            public static void Tick()
+            {
+                var camera = Main.MainCam;
+                var rigs = VRRigCache.ActiveRigs;
+                if (!camera || !PhotonNetwork.InRoom || rigs == null || rigs.Count == 0)
+                {
+                    if (Players.Count != 0) Disable();
+                    return;
+                }
+
+                foreach (var pair in Players)
+                    if (!pair.Key || !pair.Value.View.Root || !pair.Key.isActiveAndEnabled || pair.Key.IsLocal() || !rigs.Contains(pair.Key))
+                        Departed.Add(pair.Key);
+                foreach (var rig in Departed)
+                {
+                    Players[rig].View.Release();
+                    Players.Remove(rig);
+                }
+                Departed.Clear();
+
+                var eye = camera.transform;
+                GeometryUtility.CalculateFrustumPlanes(camera, Frustum);
+                float now = Time.unscaledTime;
+                int layer = Buttons.GetIndex("Hidden on Camera").enabled ? 19 : 0;
+                foreach (var rig in rigs)
+                {
+                    if (!rig || rig.IsLocal() || !rig.isActiveAndEnabled) continue;
+                    Players.TryGetValue(rig, out var entry);
+                    var pos = rig.transform.position;
+                    var head = rig.headMesh ? rig.headMesh.transform.position : pos;
+                    Vector3 delta = head - eye.position;
+                    float depth = Vector3.Dot(delta, eye.forward);
+                    float scale = Mathf.Max(.1f, rig.scaleFactor);
+                    float radius = 1.25f * scale + .18f * Mathf.Max(depth, 0f);
+                    if (!GeometryUtility.TestPlanesAABB(Frustum, new Bounds(pos, Vector3.one * (2f * radius))))
+                    {
+                        if (entry != null && entry.Visible)
+                        {
+                            entry.View.Hide();
+                            entry.Visible = false;
+                        }
+                        continue;
+                    }
+
+                    if (entry == null) Players.Add(rig, entry = new Entry());
+                    if (!entry.Visible || now >= entry.NextData)
+                    {
+                        UpdateData(rig, entry);
+                        entry.NextData = now + .35f;
+                    }
+
+                    float top = Mathf.Clamp(Vector3.Dot(head - pos, eye.up) + .2f * scale, .37f * scale, .72f * scale);
+                    bool focused = Mathf.Max(Vector3.Dot(delta.normalized, eye.forward),
+                        Vector3.Dot((pos - eye.position).normalized, eye.forward)) > .99027f;
+                    entry.View.Draw(rig, pos + eye.up * top, eye.rotation, Mathf.Max(.68f * scale, depth * .085f), focused, layer);
+                    entry.Visible = true;
+                }
+            }
+
+            public static void Disable()
+            {
+                foreach (var entry in Players.Values) entry.View.Release();
+                Players.Clear();
+                Departed.Clear();
+            }
+
+            internal static void Release()
+            {
+                Disable();
+                if (bundle) bundle.Unload(true);
+                bundle = null;
+                SkinnedStroke = null;
+                stroke = null;
+                attempted = false;
+            }
+        }
+
+        public sealed class OutlineInfoView
+        {
+            public readonly Transform Root = new GameObject("Outline Info ESP").transform;
+            readonly TextMeshPro playerId, name, tags;
+            Visuals.SkinnedOutlineRenderer outline;
+            float zoom = 1f;
+
+            public OutlineInfoView()
+            {
+                playerId = Label(.46f, .65f, true);
+                playerId.fontSizeMin = .15f;
+                name = Label(.285f, 1.22f, true);
+                tags = Label(.095f, .65f, false);
+            }
+
+            TextMeshPro Label(float height, float size, bool gradient)
+            {
+                var label = new GameObject("Label").AddComponent<TextMeshPro>();
+                label.transform.SetParent(Root, false);
+                label.transform.localPosition = Vector3.up * height;
+                label.rectTransform.sizeDelta = new Vector2(1.55f, .2f);
+                label.font = Main.Minecraft ? Main.Minecraft : Main.activeFont;
+                label.isOverlay = true;
+                label.Chams();
+                label.fontMaterial.renderQueue = 4100;
+                label.fontStyle = FontStyles.Bold;
+                label.characterSpacing = 5;
+                label.alignment = TextAlignmentOptions.Center;
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                label.enableAutoSizing = true;
+                label.fontSizeMin = .35f;
+                label.fontSizeMax = size;
+                label.richText = !gradient;
+                label.enableVertexGradient = gradient;
+                label.colorGradient = new VertexGradient(new Color(.4f, .61f, 1), new Color(.5f, .86f, 1), Color.white, Color.white);
+                return label;
+            }
+
+            public void Data(string nickname, string userId, string badges)
+            {
+                name.text = nickname;
+                playerId.text = string.IsNullOrEmpty(userId) ? "" : "[" + userId + "]";
+                tags.text = badges;
+            }
+
+            public void Draw(VRRig rig, Vector3 anchor, Quaternion rotation, float size, bool focused, int layer)
+            {
+                if (!outline && rig.mainSkin && rig.mainSkin.gameObject.activeInHierarchy)
+                    outline = rig.mainSkin.gameObject.AddComponent<Visuals.SkinnedOutlineRenderer>();
+                if (outline) outline.ShowPlayerInfo(true, layer);
+                Root.gameObject.layer = name.gameObject.layer = playerId.gameObject.layer = tags.gameObject.layer = layer;
+                zoom = Mathf.MoveTowards(zoom, focused ? 1.16f : 1f, Time.unscaledDeltaTime * 2);
+                Root.SetPositionAndRotation(anchor, rotation);
+                Root.localScale = Vector3.one * (size * zoom);
+                Root.gameObject.SetActive(true);
+            }
+
+            public void Hide()
+            {
+                if (Root) Root.gameObject.SetActive(false);
+                if (outline) outline.ShowPlayerInfo(false, 0);
+                zoom = 1;
+            }
+
+            public void Release()
+            {
+                Hide();
+                if (outline) Object.Destroy(outline);
+                if (Root) Object.Destroy(Root.gameObject);
+            }
+        }
+
         public class SkinnedOutlineRenderer : MonoBehaviour
         {
             private struct OutlineEdge
@@ -6039,6 +6245,94 @@ namespace iiMenu.Mods
             private readonly List<int> outerTris = new List<int>();
             private readonly List<Vector3> innerVerts = new List<Vector3>();
             private readonly List<int> innerTris = new List<int>();
+            private List<Vector3> strokeUV;
+            private bool infoStyle;
+            private static readonly int HeightId = Shader.PropertyToID("_Height");
+            private static readonly HashSet<int> usedQueues = new HashSet<int>();
+            private SkinnedMeshRenderer shell;
+            private Material[] passes;
+            private int queue;
+
+            private bool CreateShell()
+            {
+                var source = skinnedMeshRenderer;
+                if (!source || !source.sharedMesh || source.sharedMesh.subMeshCount != 1 ||
+                    !source.sharedMesh.HasVertexAttribute(VertexAttribute.Normal) ||
+                    SystemInfo.graphicsShaderLevel < 30) return false;
+                OutlineInfoESP.Stroke();
+                var shader = OutlineInfoESP.SkinnedStroke;
+                if (!shader || !shader.isSupported) return false;
+                queue = 3600;
+                while (usedQueues.Contains(queue)) queue += 4;
+                if (queue >= 3996) return false;
+                usedQueues.Add(queue);
+                shell = new GameObject("Outline shell").AddComponent<SkinnedMeshRenderer>();
+                shell.transform.SetParent(transform, false);
+                shell.sharedMesh = source.sharedMesh;
+                shell.bones = source.bones;
+                shell.rootBone = source.rootBone;
+                shell.localBounds = source.localBounds;
+                shell.quality = source.quality;
+                shell.shadowCastingMode = ShadowCastingMode.Off;
+                shell.receiveShadows = false;
+                shell.lightProbeUsage = LightProbeUsage.Off;
+                shell.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                shell.allowOcclusionWhenDynamic = false;
+                shell.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+                passes = new Material[4];
+                for (int i = 0; i < passes.Length; i++)
+                {
+                    var pass = passes[i] = new Material(shader) { renderQueue = queue + i };
+                    bool draw = i == 1 || i == 2;
+                    pass.SetInt("_Write", draw ? 15 : 0);
+                    pass.SetInt("_Compare", (int)(draw ? CompareFunction.NotEqual : CompareFunction.Always));
+                    pass.SetInt("_Op", (int)(draw ? StencilOp.Keep : i == 0 ? StencilOp.Replace : StencilOp.Zero));
+                    pass.SetFloat("_Width", i == 1 ? 3.5f : i == 2 ? 2.5f : 0);
+                }
+                shell.sharedMaterials = passes;
+                return true;
+            }
+
+            private void ShellColors(Color top, Color bottom, float opacity)
+            {
+                for (int i = 1; i <= 2; i++)
+                {
+                    top.a = bottom.a = opacity * (i == 1 ? .32f : 1f);
+                    passes[i].SetColor("_Top", top);
+                    passes[i].SetColor("_Bottom", bottom);
+                }
+            }
+
+            internal void ShowPlayerInfo(bool visible, int layer)
+            {
+                if (shell)
+                {
+                    if (!infoStyle) ShellColors(new Color(.235f,.53f,1), new Color(.76f,.965f,1), 1f);
+                    infoStyle = true;
+                    shell.gameObject.layer = layer;
+                    shell.enabled = enabled = visible;
+                    return;
+                }
+                if (!infoStyle)
+                {
+                    infoStyle = true;
+                    var shader = OutlineInfoESP.Stroke();
+                    if (shader)
+                    {
+                        strokeUV = new List<Vector3>();
+                        innerRenderer.sharedMaterial.shader = shader;
+                        innerRenderer.sharedMaterial.renderQueue = 4000;
+                    }
+                    else
+                    {
+                        innerRenderer.sharedMaterial.color = new Color(.55f, .8f, 1f);
+                        outerRenderer.sharedMaterial.color = new Color(.22f, .55f, 1f, .18f);
+                    }
+                }
+                enabled = innerRenderer.enabled = visible;
+                outerRenderer.enabled = visible && strokeUV == null;
+                outerObj.layer = innerObj.layer = layer;
+            }
             private bool[] triFacing = Array.Empty<bool>();
 
             private static OutlineTopology GetOutlineTopology(Mesh mesh)
@@ -6135,6 +6429,7 @@ namespace iiMenu.Mods
             void Awake()
             {
                 skinnedMeshRenderer = GetComponent<SkinnedMeshRenderer>();
+                if (CreateShell()) return;
 
                 outerObj = new GameObject("iiMenu_OutlineOuter");
                 outerObj.transform.SetParent(transform, false);
@@ -6158,6 +6453,12 @@ namespace iiMenu.Mods
             public void SetStyle(Color color, bool hideOnCamera, bool transparent)
             {
                 int layer = hideOnCamera ? 19 : 0;
+                if (shell)
+                {
+                    shell.gameObject.layer = layer;
+                    ShellColors(color, Color.Lerp(color, Color.white, .55f), transparent ? .55f : 1f);
+                    return;
+                }
                 if (outerObj != null)
                     outerObj.layer = layer;
                 if (innerObj != null)
@@ -6174,10 +6475,11 @@ namespace iiMenu.Mods
                 }
             }
 
-            private static void AddQuad(List<Vector3> verts, List<int> tris, Vector3 a, Vector3 b, Vector3 dir, Vector3 side, float halfW)
+            private static void AddQuad(List<Vector3> verts, List<int> tris, Vector3 a, Vector3 b, Vector3 dir, Vector3 side, float halfW, float extension = .45f)
             {
-                Vector3 extA = a - dir * (halfW * 0.45f);
-                Vector3 extB = b + dir * (halfW * 0.45f);
+                Vector3 cap = dir * (halfW * extension);
+                Vector3 extA = a - cap;
+                Vector3 extB = b + cap;
                 Vector3 offset = side * halfW;
 
                 int idx = verts.Count;
@@ -6209,6 +6511,29 @@ namespace iiMenu.Mods
                     return;
 
                 Camera cam = cachedCam;
+                if (shell)
+                {
+                    if (shell.sharedMesh != skinnedMeshRenderer.sharedMesh)
+                    {
+                        shell.sharedMesh = skinnedMeshRenderer.sharedMesh;
+                        shell.bones = skinnedMeshRenderer.bones;
+                        shell.rootBone = skinnedMeshRenderer.rootBone;
+                        shell.localBounds = skinnedMeshRenderer.localBounds;
+                    }
+                    for (int i = 0; i < shell.sharedMesh.blendShapeCount; i++)
+                    {
+                        float weight = skinnedMeshRenderer.GetBlendShapeWeight(i);
+                        if (shell.GetBlendShapeWeight(i) != weight) shell.SetBlendShapeWeight(i, weight);
+                    }
+                    var bounds = skinnedMeshRenderer.bounds;
+                    var up = cam.transform.up;
+                    float span = Vector3.Dot(bounds.size, new Vector3(Mathf.Abs(up.x), Mathf.Abs(up.y), Mathf.Abs(up.z)));
+                    up /= Mathf.Max(.001f, span);
+                    var height = new Vector4(up.x, up.y, up.z, .5f - Vector3.Dot(up, bounds.center));
+                    passes[1].SetVector(HeightId, height);
+                    passes[2].SetVector(HeightId, height);
+                    return;
+                }
 
                 OutlineTopology topo = GetOutlineTopology(skinnedMeshRenderer.sharedMesh);
                 if (topo == null || topo.triCount == 0)
@@ -6236,7 +6561,12 @@ namespace iiMenu.Mods
                 float invScale = 1f / Mathf.Max(0.05f, transform.lossyScale.x);
                 float outerHalfW = Mathf.Clamp(camDist * 0.0042f, 0.014f, 0.065f) * invScale;
                 float innerHalfW = outerHalfW * 0.36f;
-
+                if (infoStyle)
+                {
+                    innerHalfW = Mathf.Clamp(camDist * .0016f, .005f, .025f) * invScale;
+                    outerHalfW = innerHalfW * 1.6f;
+                }
+                strokeUV?.Clear();
                 outerVerts.Clear();
                 outerTris.Clear();
                 innerVerts.Clear();
@@ -6256,7 +6586,8 @@ namespace iiMenu.Mods
                     if (lenSq < 1e-8f)
                         continue;
 
-                    dir /= Mathf.Sqrt(lenSq);
+                    float edgeLength = Mathf.Sqrt(lenSq);
+                    dir /= edgeLength;
                     Vector3 mid = (a + b) * 0.5f;
                     Vector3 side = Vector3.Cross(dir, camLocalPos - mid);
                     float sideSq = side.sqrMagnitude;
@@ -6264,21 +6595,52 @@ namespace iiMenu.Mods
                         continue;
 
                     side /= Mathf.Sqrt(sideSq);
-                    AddQuad(outerVerts, outerTris, a, b, dir, side, outerHalfW);
-                    AddQuad(innerVerts, innerTris, a, b, dir, side, innerHalfW);
+                    if (strokeUV == null)
+                    {
+                        AddQuad(outerVerts, outerTris, a, b, dir, side, outerHalfW);
+                        AddQuad(innerVerts, innerTris, a, b, dir, side, innerHalfW);
+                    }
+                    else
+                    {
+                        AddQuad(innerVerts, innerTris, a, b, dir, side, 2.1f * innerHalfW, 1f);
+                        float halfLength = edgeLength * .5f / innerHalfW;
+                        float end = halfLength + 2.1f;
+                        strokeUV.Add(new Vector3(-2.1f, -end, halfLength));
+                        strokeUV.Add(new Vector3(2.1f, -end, halfLength));
+                        strokeUV.Add(new Vector3(2.1f, end, halfLength));
+                        strokeUV.Add(new Vector3(-2.1f, end, halfLength));
+                    }
                 }
 
-                outerMesh.Clear(false);
-                outerMesh.SetVertices(outerVerts);
-                outerMesh.SetTriangles(outerTris, 0, true);
-
+                if (strokeUV == null)
+                {
+                    outerMesh.Clear(false);
+                    outerMesh.SetVertices(outerVerts);
+                    outerMesh.SetTriangles(outerTris, 0, true);
+                }
                 innerMesh.Clear(false);
                 innerMesh.SetVertices(innerVerts);
+                if (strokeUV != null)
+                {
+                    innerMesh.SetUVs(0, strokeUV);
+                    var bounds = bakedMesh.bounds;
+                    Vector3 up = transform.InverseTransformDirection(cam.transform.up);
+                    float span = Vector3.Dot(bounds.size, new Vector3(Mathf.Abs(up.x), Mathf.Abs(up.y), Mathf.Abs(up.z)));
+                    up /= Mathf.Max(span, .001f);
+                    innerRenderer.sharedMaterial.SetVector(HeightId,
+                        new Vector4(up.x, up.y, up.z, .5f - Vector3.Dot(up, bounds.center)));
+                }
                 innerMesh.SetTriangles(innerTris, 0, true);
             }
 
             void OnDestroy()
             {
+                if (shell) Destroy(shell.gameObject);
+                if (passes != null)
+                {
+                    usedQueues.Remove(queue);
+                    foreach (var pass in passes) if (pass) Destroy(pass);
+                }
                 if (bakedMesh != null)
                     Destroy(bakedMesh);
                 if (outerMesh != null)
@@ -6595,6 +6957,33 @@ namespace iiMenu.Mods
             }
         }
 
+        private static Vector3 GetActiveHandPosition(bool left = false)
+        {
+            if (GTPlayer.Instance != null)
+            {
+                Transform ctrl = GTPlayer.Instance.GetControllerTransform(left);
+                if (ctrl != null)
+                {
+                    GTPlayer.HandState handState = left ? GTPlayer.Instance.LeftHand : GTPlayer.Instance.RightHand;
+                    return ctrl.position + ctrl.rotation * (handState.handOffset * GTPlayer.Instance.scale);
+                }
+            }
+
+            if (GhostRig != null && GhostRig.gameObject.activeInHierarchy)
+            {
+                Transform ghostHand = left ? GhostRig.leftHandTransform : GhostRig.rightHandTransform;
+                if (ghostHand != null)
+                    return ghostHand.position;
+            }
+
+            return left ? GorillaTagger.Instance.leftHandTransform.position : GorillaTagger.Instance.rightHandTransform.position;
+        }
+
+        private static Vector3 GetActivePlayerPosition() =>
+            GorillaTagger.Instance != null && GorillaTagger.Instance.headCollider != null
+                ? GorillaTagger.Instance.headCollider.transform.position
+                : (GTPlayer.Instance != null ? GTPlayer.Instance.transform.position : VRRig.LocalRig.transform.position);
+
         // Tracers
         public static void CasualTracers()
         {
@@ -6629,7 +7018,7 @@ namespace iiMenu.Mods
                 line.endColor = lineColor;
                 line.startWidth = lineWidth;
                 line.endWidth = lineWidth;
-                line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+                line.SetPosition(0, GetActiveHandPosition());
                 line.SetPosition(1, playerRig.transform.position);
             }
         }
@@ -6648,11 +7037,12 @@ namespace iiMenu.Mods
 
             Color menuColor = backgroundColor.GetCurrentColor();
 
+            Vector3 activePos = GetActivePlayerPosition();
             float distance = float.MaxValue;
             VRRig playerRig = VRRig.LocalRig;
-            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => distance > Vector3.Distance(rig.transform.position, VRRig.LocalRig.transform.position) && !rig.isLocal))
+            foreach (var rig in VRRigCache.ActiveRigs.Where(rig => distance > Vector3.Distance(rig.transform.position, activePos) && !rig.isLocal))
             {
-                distance = Vector3.Distance(rig.transform.position, VRRig.LocalRig.transform.position);
+                distance = Vector3.Distance(rig.transform.position, activePos);
                 playerRig = rig;
             }
 
@@ -6672,7 +7062,7 @@ namespace iiMenu.Mods
                 line.endColor = lineColor;
                 line.startWidth = lineWidth;
                 line.endWidth = lineWidth;
-                line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+                line.SetPosition(0, GetActiveHandPosition());
                 line.SetPosition(1, playerRig.transform.position);
             }
         }
@@ -6716,7 +7106,7 @@ namespace iiMenu.Mods
             line.endColor = lineColor;
             line.startWidth = lineWidth;
             line.endWidth = lineWidth;
-            line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+            line.SetPosition(0, GetActiveHandPosition());
             line.SetPosition(1, masterRig.headMesh.transform.position);
         }
 
@@ -6766,7 +7156,7 @@ namespace iiMenu.Mods
                 line.endColor = lineColor;
                 line.startWidth = lineWidth;
                 line.endWidth = lineWidth;
-                line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+                line.SetPosition(0, GetActiveHandPosition());
                 line.SetPosition(1, playerRig.transform.position);
             }
         }
@@ -6807,7 +7197,7 @@ namespace iiMenu.Mods
                     line.endColor = lineColor;
                     line.startWidth = lineWidth;
                     line.endWidth = lineWidth;
-                    line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+                    line.SetPosition(0, GetActiveHandPosition());
                     line.SetPosition(1, playerRig.transform.position);
                 }
                 else if (sillyComputer.IsTargetOf(GetPlayerFromVRRig(playerRig), PhotonNetwork.LocalPlayer))
@@ -6823,7 +7213,7 @@ namespace iiMenu.Mods
                     line.endColor = lineColor;
                     line.startWidth = lineWidth;
                     line.endWidth = lineWidth;
-                    line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+                    line.SetPosition(0, GetActiveHandPosition());
                     line.SetPosition(1, playerRig.transform.position);
                 }
             }
@@ -7465,7 +7855,7 @@ namespace iiMenu.Mods
             line.endColor = lineColor;
             line.startWidth = lineWidth;
             line.endWidth = lineWidth;
-            line.SetPosition(0, GorillaTagger.Instance.rightHandTransform.position);
+            line.SetPosition(0, GetActiveHandPosition());
             line.SetPosition(1, lucy.skullTransform != null ? lucy.skullTransform.position : lucy.transform.position);
         }
 
@@ -8912,6 +9302,1409 @@ namespace iiMenu.Mods
                 Object.Destroy(echoPoolHolder);
             echoPoolHolder = null;
             echoPulses.Clear();
+        }
+
+        private static readonly Dictionary<VRRig, GameObject> lastSeenNameTags = new Dictionary<VRRig, GameObject>();
+
+        public static void LastSeenNameTags()
+        {
+            if (DoPerformanceCheck())
+                return;
+
+            bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
+
+            List<KeyValuePair<VRRig, GameObject>> tagsCopy = lastSeenNameTags.ToList();
+            foreach (var tag in tagsCopy.Where(tag => !VRRigCache.ActiveRigs.Contains(tag.Key)))
+            {
+                Object.Destroy(tag.Value);
+                lastSeenNameTags.Remove(tag.Key);
+            }
+
+            string room = PhotonNetwork.InRoom && PhotonNetwork.CurrentRoom != null
+                ? PhotonNetwork.CurrentRoom.Name : "";
+
+            foreach (VRRig vrrig in VRRigCache.ActiveRigs.Where(vrrig => !vrrig.isLocal || selfNameTag))
+            {
+                try
+                {
+                    if (!lastSeenNameTags.ContainsKey(vrrig))
+                    {
+                        GameObject go = new GameObject("iiMenu_LastSeenTag");
+                        go.transform.localScale = new Vector3(0.25f, 0.25f, 0.25f);
+                        TextMeshPro tmp = go.AddComponent<TextMeshPro>();
+                        tmp.fontSize = 4.8f;
+                        tmp.alignment = TextAlignmentOptions.Center;
+
+                        lastSeenNameTags.Add(vrrig, go);
+                    }
+
+                    PlayerDatabase.RecordSeen(vrrig, room);
+
+                    GameObject nameTag = lastSeenNameTags[vrrig];
+                    nameTag.layer = hoc ? 19 : 0;
+                    TextMeshPro tmp2 = nameTag.GetOrAddComponent<TextMeshPro>();
+
+                    if (NameTagOptimize())
+                    {
+                        NetPlayer player = GetPlayerFromVRRig(vrrig);
+                        string seen = PlayerDatabase.GetLastSeenDisplay(player != null ? player.UserId : null);
+                        tmp2.SafeSetText(seen != null ? $"SEEN: {seen}" : "SEEN: -");
+                        tmp2.color = vrrig.GetColor();
+                        tmp2.SafeSetFontStyle(activeFontStyle);
+                        tmp2.SafeSetFont(activeFont);
+                    }
+
+                    nameTag.transform.localScale = new Vector3(0.25f, 0.25f, 0.25f) * vrrig.scaleFactor;
+                    nameTag.transform.position = GetNameTagPosition(vrrig);
+                    nameTag.transform.LookAt(Main.MainCam.transform.position);
+                    nameTag.transform.Rotate(0f, 180f, 0f);
+                }
+                catch { }
+            }
+        }
+
+        public static void DisableLastSeenNameTags()
+        {
+            foreach (KeyValuePair<VRRig, GameObject> tag in lastSeenNameTags)
+                Object.Destroy(tag.Value);
+
+            lastSeenNameTags.Clear();
+        }
+
+        private static readonly List<GameObject> arrowPool = new List<GameObject>();
+        private static GameObject arrowHolder;
+        public static bool isArrowRenderQueued;
+
+        private static GameObject GetArrow()
+        {
+            if (arrowHolder == null)
+            {
+                arrowHolder = new GameObject("iiMenu_ArrowHolder");
+            }
+
+            if (Main.MainCam != null && arrowHolder.transform.parent != Main.MainCam.transform)
+            {
+                arrowHolder.transform.SetParent(Main.MainCam.transform, false);
+                arrowHolder.transform.localPosition = Vector3.zero;
+                arrowHolder.transform.localRotation = Quaternion.identity;
+            }
+
+            foreach (GameObject pooled in arrowPool)
+            {
+                if (pooled == null || pooled.activeInHierarchy)
+                    continue;
+
+                pooled.SetActive(true);
+                return pooled;
+            }
+
+            GameObject root = new GameObject("iiMenu_Arrow");
+            root.transform.parent = arrowHolder.transform;
+
+            GameObject shaft = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Object.Destroy(shaft.GetComponent<Collider>());
+            shaft.name = "shaft";
+            shaft.transform.parent = root.transform;
+            shaft.transform.localPosition = new Vector3(0f, -0.01f, 0f);
+            shaft.transform.localScale = new Vector3(0.014f, 0.09f, 0.008f);
+
+            GameObject wingL = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Object.Destroy(wingL.GetComponent<Collider>());
+            wingL.name = "wingL";
+            wingL.transform.parent = root.transform;
+            wingL.transform.localPosition = new Vector3(-0.02f, 0.025f, 0f);
+            wingL.transform.localRotation = Quaternion.Euler(0f, 0f, -38f);
+            wingL.transform.localScale = new Vector3(0.014f, 0.065f, 0.008f);
+
+            GameObject wingR = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Object.Destroy(wingR.GetComponent<Collider>());
+            wingR.name = "wingR";
+            wingR.transform.parent = root.transform;
+            wingR.transform.localPosition = new Vector3(0.02f, 0.025f, 0f);
+            wingR.transform.localRotation = Quaternion.Euler(0f, 0f, 38f);
+            wingR.transform.localScale = new Vector3(0.014f, 0.065f, 0.008f);
+
+            foreach (Renderer r in root.GetComponentsInChildren<Renderer>())
+                r.material.shader = GetVisualShader();
+
+            GameObject distObj = new GameObject("dist");
+            distObj.transform.parent = root.transform;
+            distObj.transform.localPosition = new Vector3(0f, -0.085f, 0f);
+            distObj.transform.localScale = new Vector3(0.024f, 0.024f, 0.024f);
+            TextMeshPro distTmp = distObj.AddComponent<TextMeshPro>();
+            distTmp.fontSize = 9.5f;
+            distTmp.alignment = TextAlignmentOptions.Center;
+            distTmp.text = "0m";
+
+            arrowPool.Add(root);
+            return root;
+        }
+
+        private static void UpdateArrow(GameObject arrow, Vector3 targetPosition)
+        {
+            Transform cam = Main.MainCam.transform;
+            Vector3 camLocal = cam.InverseTransformPoint(targetPosition);
+
+            float x = camLocal.x;
+            float y = camLocal.y;
+
+            float length = Mathf.Sqrt(x * x + y * y);
+            Vector3 screenDir = length > 0.0001f
+                ? new Vector3(x / length, y / length, 0f)
+                : Vector3.up;
+
+            const float radius = 0.45f;
+            const float depth = 1.4f;
+            arrow.transform.localPosition = screenDir * radius + new Vector3(0f, 0f, depth);
+            arrow.transform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(y, x) * Mathf.Rad2Deg - 90f);
+
+            Transform distTransform = arrow.transform.Find("dist");
+            if (distTransform != null)
+            {
+                float dist = Vector3.Distance(cam.position, targetPosition);
+                TextMeshPro tmp = distTransform.GetComponent<TextMeshPro>();
+                if (tmp != null)
+                    tmp.SafeSetText($"{dist:F0}m");
+                distTransform.rotation = cam.rotation;
+            }
+        }
+
+        private static void SetArrowColor(GameObject arrow, Color color)
+        {
+            foreach (Renderer r in arrow.GetComponentsInChildren<Renderer>())
+            {
+                if (r.GetComponent<TextMeshPro>() != null) continue;
+                r.material.color = color;
+            }
+            Transform distTransform = arrow.transform.Find("dist");
+            if (distTransform != null)
+            {
+                TextMeshPro tmp = distTransform.GetComponent<TextMeshPro>();
+                if (tmp != null)
+                    tmp.color = color;
+            }
+        }
+
+        private static void PlayerArrowsCore(Func<VRRig, bool> include, Func<VRRig, Color> colorFor)
+        {
+            if (DoPerformanceCheck())
+                return;
+
+            if (GorillaGameManager.instance == null || Main.MainCam == null)
+                return;
+
+            bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
+            bool followMenuTheme = Buttons.GetIndex("Follow Menu Theme").enabled;
+            bool transparentTheme = Buttons.GetIndex("Transparent Theme").enabled;
+            Color menuColor = backgroundColor.GetCurrentColor();
+
+            foreach (VRRig rig in VRRigCache.ActiveRigs)
+            {
+                if (rig == null || rig.isLocal || !include(rig))
+                    continue;
+
+                try
+                {
+                    Color color = colorFor(rig);
+                    if (followMenuTheme)
+                        color = menuColor;
+                    if (transparentTheme)
+                        color.a = 0.5f;
+
+                    Vector3 target = rig.headMesh != null
+                        ? rig.headMesh.transform.position
+                        : rig.transform.position;
+
+                    GameObject arrow = GetArrow();
+                    UpdateArrow(arrow, target);
+                    SetArrowColor(arrow, color);
+
+                    int layer = hoc ? 19 : 0;
+                    foreach (Transform t in arrow.GetComponentsInChildren<Transform>())
+                        t.gameObject.layer = layer;
+                }
+                catch { }
+            }
+        }
+
+        public static void CasualPlayerArrows() =>
+            PlayerArrowsCore(_ => true, rig => rig.playerColor);
+
+        public static void InfectionPlayerArrows() =>
+            PlayerArrowsCore(InfectionArrowFilter, InfectionArrowColor);
+
+        private static bool InfectionArrowFilter(VRRig rig)
+        {
+            bool localTagged = VRRig.LocalRig.IsTagged();
+            bool noInfected = InfectedList().Count == 0;
+            if (noInfected) return true;
+            return localTagged ? !rig.IsTagged() : rig.IsTagged();
+        }
+
+        private static Color InfectionArrowColor(VRRig rig)
+        {
+            if (InfectedList().Count > 0 && !VRRig.LocalRig.IsTagged() && rig.IsTagged())
+                return rig.GetColor();
+            return rig.playerColor;
+        }
+
+        public static void HuntPlayerArrows()
+        {
+            if (DoPerformanceCheck())
+                return;
+
+            if (GorillaGameManager.instance == null || Main.MainCam == null)
+                return;
+
+            if (GorillaGameManager.instance.GameType() != GameModeType.HuntDown)
+                return;
+
+            GorillaHuntManager huntManager = (GorillaHuntManager)GorillaGameManager.instance;
+            if (huntManager == null)
+                return;
+
+            NetPlayer currentTarget = huntManager.GetTargetOf(PhotonNetwork.LocalPlayer);
+
+            PlayerArrowsCore(
+                rig =>
+                {
+                    NetPlayer player = GetPlayerFromVRRig(rig);
+                    return player == currentTarget || huntManager.IsTargetOf(player, PhotonNetwork.LocalPlayer);
+                },
+                rig => GetPlayerFromVRRig(rig) == currentTarget ? rig.playerColor : Color.red);
+        }
+
+        public static void AutomaticPlayerArrows() =>
+            AutomaticESP(InfectionPlayerArrows, HuntPlayerArrows, CasualPlayerArrows);
+
+        public static void NearestPlayerArrows()
+        {
+            if (DoPerformanceCheck())
+                return;
+
+            if (GorillaGameManager.instance == null || Main.MainCam == null)
+                return;
+
+            VRRig nearest = null;
+            float bestDist = float.MaxValue;
+            Vector3 camPos = Main.MainCam.transform.position;
+            foreach (VRRig rig in VRRigCache.ActiveRigs)
+            {
+                if (rig == null || rig.isLocal) continue;
+                float d = Vector3.SqrMagnitude(rig.transform.position - camPos);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    nearest = rig;
+                }
+            }
+
+            if (nearest != null)
+                PlayerArrowsCore(rig => rig == nearest, rig => rig.playerColor);
+        }
+
+        public static void ClearArrowPool(bool destroy = false)
+        {
+            if (DoPerformanceCheck())
+                return;
+
+            foreach (GameObject arrow in arrowPool)
+            {
+                if (arrow == null) continue;
+                if (destroy || isArrowRenderQueued)
+                    Object.Destroy(arrow);
+                else
+                    arrow.SetActive(false);
+            }
+
+            if (destroy || isArrowRenderQueued)
+            {
+                arrowPool.Clear();
+                if (arrowHolder != null)
+                    Object.Destroy(arrowHolder);
+                arrowHolder = null;
+            }
+
+            isArrowRenderQueued = false;
+        }
+
+        private class JumpSample
+        {
+            public Vector3 Pos;
+            public Vector3 Vel;
+            public Vector3 SmoothLandPos;
+            public Vector3 SmoothLandNormal;
+            public bool HasLand;
+            public float Time;
+        }
+
+        private static readonly Dictionary<VRRig, JumpSample> jumpSamples = new Dictionary<VRRig, JumpSample>();
+        private static readonly Dictionary<VRRig, LineRenderer> jumpVisuals = new Dictionary<VRRig, LineRenderer>();
+
+        public static void JumpPredictionESP()
+        {
+            if (DoPerformanceCheck())
+                return;
+
+            if (GorillaGameManager.instance == null || GTPlayer.Instance == null)
+                return;
+
+            bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
+            bool transparentTheme = Buttons.GetIndex("Transparent Theme").enabled;
+            LayerMask mask = GTPlayer.Instance.locomotionEnabledLayers;
+            int layer = hoc ? 19 : 0;
+
+            var activeSet = new HashSet<VRRig>();
+            float now = Time.time;
+
+            foreach (VRRig rig in VRRigCache.ActiveRigs)
+            {
+                if (rig == null || rig.isLocal) continue;
+                activeSet.Add(rig);
+
+                Vector3 curPos = rig.transform.position;
+                if (!jumpSamples.TryGetValue(rig, out JumpSample sample))
+                {
+                    jumpSamples[rig] = new JumpSample { Pos = curPos, Vel = Vector3.zero, SmoothLandNormal = Vector3.up, Time = now };
+                    continue;
+                }
+
+                float dt = now - sample.Time;
+                if (dt > 0.001f && dt < 0.5f)
+                {
+                    Vector3 instantVel = (curPos - sample.Pos) / dt;
+                    sample.Vel = Vector3.Lerp(sample.Vel, instantVel, 0.18f);
+                }
+                else if (dt >= 0.5f)
+                {
+                    sample.Vel = Vector3.zero;
+                }
+                sample.Pos = curPos;
+                sample.Time = now;
+
+                if (!jumpVisuals.TryGetValue(rig, out LineRenderer ring) || ring == null)
+                {
+                    GameObject ringObj = new GameObject("iiMenu_JumpLanding");
+                    ring = ringObj.AddComponent<LineRenderer>();
+                    Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color");
+                    if (sh != null)
+                        ring.material = new Material(sh);
+                    ring.startWidth = 0.015f;
+                    ring.endWidth = 0.015f;
+                    ring.loop = true;
+                    ring.useWorldSpace = true;
+                    jumpVisuals[rig] = ring;
+                }
+
+                if (sample.Vel.magnitude < 2.2f && Mathf.Abs(sample.Vel.y) < 1.0f)
+                {
+                    sample.HasLand = false;
+                    ring.gameObject.SetActive(false);
+                    continue;
+                }
+
+                Vector3 simPos = curPos;
+                Vector3 simVel = sample.Vel;
+                const float simStep = 0.06f;
+                bool landed = false;
+                Vector3 landPoint = curPos;
+                Vector3 landNormal = Vector3.up;
+
+                for (int s = 0; s < 18; s++)
+                {
+                    Vector3 nextVel = simVel + Physics.gravity * simStep;
+                    Vector3 disp = simVel * simStep + 0.5f * Physics.gravity * (simStep * simStep);
+                    float dispLen = disp.magnitude;
+                    if (dispLen > 0.001f && Physics.Raycast(simPos, disp / dispLen, out RaycastHit hit, dispLen, mask))
+                    {
+                        landPoint = hit.point + hit.normal * 0.025f;
+                        landNormal = hit.normal;
+                        landed = true;
+                        break;
+                    }
+                    simPos += disp;
+                    simVel = nextVel;
+                }
+
+                if (!landed)
+                {
+                    sample.HasLand = false;
+                    ring.gameObject.SetActive(false);
+                    continue;
+                }
+
+                if (!sample.HasLand)
+                {
+                    sample.SmoothLandPos = landPoint;
+                    sample.SmoothLandNormal = landNormal;
+                    sample.HasLand = true;
+                }
+                else
+                {
+                    sample.SmoothLandPos = Vector3.Lerp(sample.SmoothLandPos, landPoint, Mathf.Clamp01(Time.deltaTime * 16f));
+                    sample.SmoothLandNormal = Vector3.Slerp(sample.SmoothLandNormal, landNormal, Mathf.Clamp01(Time.deltaTime * 16f)).normalized;
+                }
+
+                ring.gameObject.SetActive(true);
+                ring.gameObject.layer = layer;
+                Color c = Color.red;
+                if (transparentTheme) c.a = 0.6f;
+                ring.startColor = c;
+                ring.endColor = c;
+
+                const int ringSegs = 20;
+                const float ringRadius = 0.16f;
+                Vector3 tangent = Vector3.Cross(sample.SmoothLandNormal, Vector3.up);
+                if (tangent.sqrMagnitude < 0.001f)
+                    tangent = Vector3.Cross(sample.SmoothLandNormal, Vector3.right);
+                tangent.Normalize();
+                Vector3 bitangent = Vector3.Cross(sample.SmoothLandNormal, tangent).normalized;
+
+                ring.positionCount = ringSegs;
+                for (int i = 0; i < ringSegs; i++)
+                {
+                    float a = i * (Mathf.PI * 2f / ringSegs);
+                    Vector3 offset = (tangent * Mathf.Cos(a) + bitangent * Mathf.Sin(a)) * ringRadius;
+                    ring.SetPosition(i, sample.SmoothLandPos + offset);
+                }
+            }
+
+            foreach (var kv in jumpVisuals.ToList())
+            {
+                if (!activeSet.Contains(kv.Key))
+                {
+                    if (kv.Value != null) Object.Destroy(kv.Value.gameObject);
+                    jumpVisuals.Remove(kv.Key);
+                    jumpSamples.Remove(kv.Key);
+                }
+            }
+        }
+
+        public static void DisableJumpPredictionESP()
+        {
+            foreach (var kv in jumpVisuals)
+                if (kv.Value != null) Object.Destroy(kv.Value.gameObject);
+            jumpVisuals.Clear();
+            jumpSamples.Clear();
+        }
+
+        private static readonly Dictionary<VRRig, LineRenderer> haloLines = new Dictionary<VRRig, LineRenderer>();
+
+        public static void HaloESP()
+        {
+            if (DoPerformanceCheck())
+                return;
+
+            if (GorillaGameManager.instance == null)
+                return;
+
+            bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
+            bool transparentTheme = Buttons.GetIndex("Transparent Theme").enabled;
+            int layer = hoc ? 19 : 0;
+            float alpha = transparentTheme ? 0.55f : 1f;
+
+            var activeSet = new HashSet<VRRig>();
+            float hueShift = (Time.time * 0.35f) % 1f;
+
+            foreach (VRRig rig in VRRigCache.ActiveRigs)
+            {
+                if (rig == null || rig.isLocal) continue;
+                activeSet.Add(rig);
+
+                if (!haloLines.TryGetValue(rig, out LineRenderer halo) || halo == null)
+                {
+                    GameObject go = new GameObject("iiMenu_HaloESP");
+                    halo = go.AddComponent<LineRenderer>();
+                    halo.material.shader = GetVisualShader();
+                    halo.startWidth = 0.022f;
+                    halo.endWidth = 0.022f;
+                    halo.loop = true;
+                    halo.useWorldSpace = true;
+                    haloLines[rig] = halo;
+                }
+
+                halo.gameObject.layer = layer;
+                Vector3 headPos = rig.headMesh != null ? rig.headMesh.transform.position : rig.transform.position + Vector3.up * 0.25f;
+                Vector3 center = headPos + Vector3.up * (0.32f * rig.scaleFactor + Mathf.Sin(Time.time * 3f) * 0.02f);
+
+                const int segs = 24;
+                float radius = 0.22f * rig.scaleFactor;
+                halo.positionCount = segs;
+                for (int i = 0; i < segs; i++)
+                {
+                    float a = i * (Mathf.PI * 2f / segs);
+                    halo.SetPosition(i, center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius));
+                }
+
+                Gradient grad = new Gradient();
+                GradientColorKey[] cKeys = new GradientColorKey[6];
+                for (int k = 0; k < 6; k++)
+                {
+                    float t = k / 5f;
+                    cKeys[k] = new GradientColorKey(Color.HSVToRGB((hueShift + t) % 1f, 0.9f, 1f), t);
+                }
+                GradientAlphaKey[] aKeys = { new GradientAlphaKey(alpha, 0f), new GradientAlphaKey(alpha, 1f) };
+                grad.SetKeys(cKeys, aKeys);
+                halo.colorGradient = grad;
+            }
+
+            foreach (var kv in haloLines.ToList())
+            {
+                if (!activeSet.Contains(kv.Key))
+                {
+                    if (kv.Value != null) Object.Destroy(kv.Value.gameObject);
+                    haloLines.Remove(kv.Key);
+                }
+            }
+        }
+
+        public static void DisableHaloESP()
+        {
+            foreach (var kv in haloLines)
+                if (kv.Value != null) Object.Destroy(kv.Value.gameObject);
+            haloLines.Clear();
+        }
+
+        private static readonly Dictionary<VRRig, LineRenderer[]> cornerBoxes = new Dictionary<VRRig, LineRenderer[]>();
+
+        public static void CornerESP()
+        {
+            if (DoPerformanceCheck())
+                return;
+
+            if (GorillaGameManager.instance == null)
+                return;
+
+            bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
+            bool followMenuTheme = Buttons.GetIndex("Follow Menu Theme").enabled;
+            bool transparentTheme = Buttons.GetIndex("Transparent Theme").enabled;
+            Color menuColor = backgroundColor.GetCurrentColor();
+            int layer = hoc ? 19 : 0;
+
+            var activeSet = new HashSet<VRRig>();
+
+            foreach (VRRig rig in VRRigCache.ActiveRigs)
+            {
+                if (rig == null || rig.isLocal) continue;
+                activeSet.Add(rig);
+
+                if (!cornerBoxes.TryGetValue(rig, out LineRenderer[] corners) || corners == null || corners[0] == null)
+                {
+                    GameObject root = new GameObject("iiMenu_CornerESP");
+                    Shader sh = GetVisualShader();
+                    corners = new LineRenderer[8];
+                    for (int i = 0; i < 8; i++)
+                    {
+                        GameObject cObj = new GameObject("c" + i);
+                        cObj.transform.parent = root.transform;
+                        LineRenderer lr = cObj.AddComponent<LineRenderer>();
+                        lr.material.shader = sh;
+                        lr.startWidth = 0.018f;
+                        lr.endWidth = 0.018f;
+                        lr.positionCount = 6;
+                        lr.useWorldSpace = true;
+                        corners[i] = lr;
+                    }
+                    cornerBoxes[rig] = corners;
+                }
+
+                Color col = followMenuTheme ? menuColor : rig.playerColor;
+                if (transparentTheme) col.a = 0.55f;
+
+                Vector3 center = rig.transform.position;
+                float scale = rig.scaleFactor;
+                float hx = 0.36f * scale;
+                float hy = 0.62f * scale;
+                float hz = 0.36f * scale;
+                float len = 0.14f * scale;
+
+                int idx = 0;
+                for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    LineRenderer lr = corners[idx++];
+                    lr.gameObject.layer = layer;
+                    lr.startColor = col;
+                    lr.endColor = col;
+
+                    Vector3 p = center + new Vector3(sx * hx, sy * hy, sz * hz);
+                    lr.SetPosition(0, p + new Vector3(-sx * len, 0f, 0f));
+                    lr.SetPosition(1, p);
+                    lr.SetPosition(2, p + new Vector3(0f, -sy * len, 0f));
+                    lr.SetPosition(3, p);
+                    lr.SetPosition(4, p + new Vector3(0f, 0f, -sz * len));
+                    lr.SetPosition(5, p);
+                }
+            }
+
+            foreach (var kv in cornerBoxes.ToList())
+            {
+                if (!activeSet.Contains(kv.Key))
+                {
+                    if (kv.Value != null && kv.Value[0] != null)
+                        Object.Destroy(kv.Value[0].transform.parent.gameObject);
+                    cornerBoxes.Remove(kv.Key);
+                }
+            }
+        }
+
+        public static void DisableCornerESP()
+        {
+            foreach (var kv in cornerBoxes)
+                if (kv.Value != null && kv.Value[0] != null)
+                    Object.Destroy(kv.Value[0].transform.parent.gameObject);
+            cornerBoxes.Clear();
+        }
+
+        private class HeartbeatVisual
+        {
+            public GameObject Root;
+            public LineRenderer Ring;
+            public GameObject Glow;
+        }
+
+        private static readonly Dictionary<VRRig, HeartbeatVisual> heartbeatVisuals = new Dictionary<VRRig, HeartbeatVisual>();
+
+        public static void HeartbeatSensorESP()
+        {
+            if (DoPerformanceCheck())
+                return;
+
+            if (GorillaGameManager.instance == null || Main.MainCam == null)
+                return;
+
+            bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
+            bool transparentTheme = Buttons.GetIndex("Transparent Theme").enabled;
+            int layer = hoc ? 19 : 0;
+            float baseAlpha = transparentTheme ? 0.65f : 1f;
+
+            Vector3 camPos = Main.MainCam.transform.position;
+            Vector3 camRight = Main.MainCam.transform.right;
+            Vector3 camUp = Main.MainCam.transform.up;
+            Vector3 camForward = Main.MainCam.transform.forward;
+
+            var activeSet = new HashSet<VRRig>();
+
+            foreach (VRRig rig in VRRigCache.ActiveRigs)
+            {
+                if (rig == null || rig.isLocal) continue;
+                activeSet.Add(rig);
+
+                if (!heartbeatVisuals.TryGetValue(rig, out HeartbeatVisual vis) || vis.Root == null)
+                {
+                    GameObject root = new GameObject("iiMenu_HeartbeatESP");
+                    Shader sh = GetVisualShader();
+
+                    GameObject ringObj = new GameObject("ring");
+                    ringObj.transform.parent = root.transform;
+                    LineRenderer ring = ringObj.AddComponent<LineRenderer>();
+                    ring.material.shader = sh;
+                    ring.startWidth = 0.016f;
+                    ring.endWidth = 0.016f;
+                    ring.loop = true;
+                    ring.useWorldSpace = true;
+
+                    GameObject glowObj = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    Object.Destroy(glowObj.GetComponent<Collider>());
+                    glowObj.name = "glow";
+                    glowObj.transform.parent = root.transform;
+                    glowObj.GetComponent<Renderer>().material.shader = sh;
+
+                    vis = new HeartbeatVisual { Root = root, Ring = ring, Glow = glowObj };
+                    heartbeatVisuals[rig] = vis;
+                }
+
+                vis.Root.layer = layer;
+                vis.Ring.gameObject.layer = layer;
+                vis.Glow.layer = layer;
+
+                Vector3 chestPos = rig.transform.position - Vector3.up * (0.04f * rig.scaleFactor);
+                float dist = Vector3.Distance(camPos, chestPos);
+                float scale = rig.scaleFactor;
+
+                float closeness = Mathf.Clamp01(1f - dist / 28f);
+                float bpmHz = Mathf.Lerp(0.9f, 2.2f, closeness);
+                float cycle = (Time.time * bpmHz + Mathf.Abs(rig.GetInstanceID() % 100) * 0.01f) % 1f;
+                float beat = cycle < 0.2f ? Mathf.Sin(cycle / 0.2f * Mathf.PI)
+                    : (cycle >= 0.26f && cycle < 0.44f ? Mathf.Sin((cycle - 0.26f) / 0.18f * Mathf.PI) : 0f);
+
+                Color outerCol = new Color(1f, 0.88f, 0.9f, baseAlpha);
+                vis.Ring.startColor = outerCol;
+                vis.Ring.endColor = outerCol;
+                float ringRadius = (0.24f + beat * 0.025f) * scale;
+                const int segs = 36;
+                vis.Ring.positionCount = segs;
+                for (int i = 0; i < segs; i++)
+                {
+                    float a = i * (Mathf.PI * 2f / segs);
+                    Vector3 offset = (camRight * Mathf.Cos(a) + camUp * Mathf.Sin(a)) * ringRadius;
+                    vis.Ring.SetPosition(i, chestPos + offset);
+                }
+
+                vis.Glow.transform.position = chestPos + camForward * 0.02f;
+                float glowScale = (0.09f + beat * 0.03f) * scale;
+                vis.Glow.transform.localScale = new Vector3(glowScale, glowScale, glowScale);
+                vis.Glow.GetComponent<Renderer>().material.color = new Color(1f, 0.06f, 0.06f, (0.55f + beat * 0.35f) * baseAlpha);
+            }
+
+            foreach (var kv in heartbeatVisuals.ToList())
+            {
+                if (!activeSet.Contains(kv.Key))
+                {
+                    if (kv.Value.Root != null) Object.Destroy(kv.Value.Root);
+                    heartbeatVisuals.Remove(kv.Key);
+                }
+            }
+        }
+
+        public static void DisableHeartbeatSensorESP()
+        {
+            foreach (var kv in heartbeatVisuals)
+                if (kv.Value.Root != null) Object.Destroy(kv.Value.Root);
+            heartbeatVisuals.Clear();
+        }
+
+        public static void ClearCustomESPs()
+        {
+            DisableJumpPredictionESP();
+            DisableHaloESP();
+            DisableCornerESP();
+            DisableCorner2DESP();
+            DisableHeartbeatSensorESP();
+        }
+
+        private static readonly Dictionary<VRRig, LineRenderer[]> corner2DBoxes = new Dictionary<VRRig, LineRenderer[]>();
+
+        public static void Corner2DESP()
+        {
+            if (DoPerformanceCheck())
+                return;
+
+            if (GorillaGameManager.instance == null || Main.MainCam == null)
+                return;
+
+            bool hoc = Buttons.GetIndex("Hidden on Camera").enabled;
+            bool followMenuTheme = Buttons.GetIndex("Follow Menu Theme").enabled;
+            bool transparentTheme = Buttons.GetIndex("Transparent Theme").enabled;
+            Color menuColor = backgroundColor.GetCurrentColor();
+            int layer = hoc ? 19 : 0;
+
+            Vector3 camRight = Main.MainCam.transform.right;
+            Vector3 camUp = Main.MainCam.transform.up;
+
+            var activeSet = new HashSet<VRRig>();
+
+            foreach (VRRig rig in VRRigCache.ActiveRigs)
+            {
+                if (rig == null || rig.isLocal) continue;
+                activeSet.Add(rig);
+
+                if (!corner2DBoxes.TryGetValue(rig, out LineRenderer[] corners) || corners == null || corners[0] == null)
+                {
+                    GameObject root = new GameObject("iiMenu_Corner2DESP");
+                    Shader sh = GetVisualShader();
+                    corners = new LineRenderer[4];
+                    for (int i = 0; i < 4; i++)
+                    {
+                        GameObject cObj = new GameObject("c" + i);
+                        cObj.transform.parent = root.transform;
+                        LineRenderer lr = cObj.AddComponent<LineRenderer>();
+                        lr.material.shader = sh;
+                        lr.startWidth = 0.02f;
+                        lr.endWidth = 0.02f;
+                        lr.positionCount = 3;
+                        lr.useWorldSpace = true;
+                        corners[i] = lr;
+                    }
+                    corner2DBoxes[rig] = corners;
+                }
+
+                Color col = followMenuTheme ? menuColor : rig.playerColor;
+                if (transparentTheme) col.a = 0.55f;
+
+                Vector3 center = rig.transform.position;
+                float scale = rig.scaleFactor;
+                float hx = 0.42f * scale;
+                float hy = 0.64f * scale;
+                float len = 0.16f * scale;
+
+                int idx = 0;
+                for (int sx = -1; sx <= 1; sx += 2)
+                for (int sy = -1; sy <= 1; sy += 2)
+                {
+                    LineRenderer lr = corners[idx++];
+                    lr.gameObject.layer = layer;
+                    lr.startColor = col;
+                    lr.endColor = col;
+
+                    Vector3 p = center + camRight * (sx * hx) + camUp * (sy * hy);
+                    lr.SetPosition(0, p - camRight * (sx * len));
+                    lr.SetPosition(1, p);
+                    lr.SetPosition(2, p - camUp * (sy * len));
+                }
+            }
+
+            foreach (var kv in corner2DBoxes.ToList())
+            {
+                if (!activeSet.Contains(kv.Key))
+                {
+                    if (kv.Value != null && kv.Value[0] != null)
+                        Object.Destroy(kv.Value[0].transform.parent.gameObject);
+                    corner2DBoxes.Remove(kv.Key);
+                }
+            }
+        }
+
+        public static void DisableCorner2DESP()
+        {
+            foreach (var kv in corner2DBoxes)
+                if (kv.Value != null && kv.Value[0] != null)
+                    Object.Destroy(kv.Value[0].transform.parent.gameObject);
+            corner2DBoxes.Clear();
+        }
+
+        public static bool upsideDownMonkes;
+        public static bool spinningMonkeys;
+        public static bool shortMonkeys;
+        public static bool tallMonkeys;
+        public static bool bigHeadMonkeys;
+        public static bool bigHandsMonkeys;
+        public static bool smallMonkeys;
+        public static bool bigMonkeys;
+        public static bool flatMonkeys;
+        public static bool twoDMonkeys;
+        public static bool cosmeticsOnlyMonkeys;
+
+        private static readonly Dictionary<VRRig, Vector3> rigEspOriginalScales = new Dictionary<VRRig, Vector3>();
+        private static readonly Dictionary<VRRig, Vector3> rigEspOriginalHeadScales = new Dictionary<VRRig, Vector3>();
+        private static readonly Dictionary<VRRig, (Transform left, Vector3 leftScale, Transform right, Vector3 rightScale)> rigEspOriginalHandScales = new Dictionary<VRRig, (Transform, Vector3, Transform, Vector3)>();
+        private static readonly HashSet<VRRig> cosmeticsOnlyRigs = new HashSet<VRRig>();
+
+        private static Quaternion GetRigEspRotation(VRRig rig)
+        {
+            Quaternion rot = rig.syncRotation;
+            if (upsideDownMonkes)
+                rot *= Quaternion.Euler(0f, 0f, 180f);
+            if (spinningMonkeys)
+                rot *= Quaternion.Euler(0f, (Time.time * 360f) % 360f, 0f);
+            return rot;
+        }
+
+        public static void ApplyRigESP(VRRig rig)
+        {
+            if (!upsideDownMonkes && !spinningMonkeys && !shortMonkeys && !tallMonkeys && !bigHeadMonkeys && !bigHandsMonkeys && !smallMonkeys && !bigMonkeys && !flatMonkeys && !twoDMonkeys && !cosmeticsOnlyMonkeys)
+                return;
+            if (rig == null || rig == VRRig.LocalRig || rig == Main.GhostRig)
+                return;
+
+            if (upsideDownMonkes || spinningMonkeys)
+                rig.transform.rotation = GetRigEspRotation(rig);
+
+            if (shortMonkeys || tallMonkeys || smallMonkeys || bigMonkeys || flatMonkeys || twoDMonkeys)
+            {
+                if (!rigEspOriginalScales.TryGetValue(rig, out Vector3 baseScale))
+                {
+                    baseScale = rig.transform.localScale;
+                    rigEspOriginalScales[rig] = baseScale;
+                }
+
+                Vector3 scale = baseScale;
+                if (shortMonkeys)
+                {
+                    scale.y *= 0.45f;
+                    scale.x *= 1.25f;
+                    scale.z *= 1.25f;
+                }
+                if (tallMonkeys)
+                {
+                    scale.y *= 2f;
+                    scale.x *= 0.85f;
+                    scale.z *= 0.85f;
+                }
+                if (smallMonkeys)
+                    scale *= 0.45f;
+                if (bigMonkeys)
+                    scale *= 1.75f;
+                if (flatMonkeys)
+                    scale.y *= 0.1f;
+                if (twoDMonkeys)
+                    scale.z *= 0.05f;
+
+                rig.transform.localScale = scale;
+            }
+
+            if (bigHeadMonkeys && rig.headMesh != null)
+            {
+                Transform headTr = rig.headMesh.transform;
+                if (!rigEspOriginalHeadScales.TryGetValue(rig, out Vector3 baseHeadScale))
+                {
+                    baseHeadScale = headTr.localScale;
+                    rigEspOriginalHeadScales[rig] = baseHeadScale;
+                }
+                headTr.localScale = baseHeadScale * 2.75f;
+            }
+
+            if (bigHandsMonkeys)
+            {
+                if (!rigEspOriginalHandScales.TryGetValue(rig, out var handData))
+                {
+                    GorillaIK ik = rig.GetComponent<GorillaIK>();
+                    if (ik != null && ik.leftHand != null && ik.rightHand != null)
+                    {
+                        handData = (ik.leftHand, ik.leftHand.localScale, ik.rightHand, ik.rightHand.localScale);
+                        rigEspOriginalHandScales[rig] = handData;
+                    }
+                }
+                if (handData.left != null)
+                    handData.left.localScale = handData.leftScale * 2.5f;
+                if (handData.right != null)
+                    handData.right.localScale = handData.rightScale * 2.5f;
+            }
+
+            if (cosmeticsOnlyMonkeys)
+            {
+                cosmeticsOnlyRigs.Add(rig);
+                if (rig.mainSkin != null)
+                    rig.mainSkin.enabled = false;
+                if (rig.bodyRenderer != null && rig.bodyRenderer.ActiveBody != null)
+                    rig.bodyRenderer.ActiveBody.enabled = false;
+                if (rig.headMesh != null && rig.headMesh.TryGetComponent<Renderer>(out Renderer headRenderer))
+                    headRenderer.enabled = false;
+            }
+        }
+
+        private static void RestoreRigScalesIfNeeded()
+        {
+            if (shortMonkeys || tallMonkeys || smallMonkeys || bigMonkeys || flatMonkeys || twoDMonkeys)
+                return;
+
+            foreach (var kv in rigEspOriginalScales)
+                if (kv.Key != null)
+                    kv.Key.transform.localScale = kv.Value;
+            rigEspOriginalScales.Clear();
+        }
+
+        public static void DisableUpsideDownMonkes() =>
+            upsideDownMonkes = false;
+
+        public static void DisableSpinningMonkeys() =>
+            spinningMonkeys = false;
+
+        public static void ApplyRigESPLateUpdate()
+        {
+            if ((!upsideDownMonkes && !spinningMonkeys) || VRRigCache.ActiveRigs == null)
+                return;
+
+            foreach (VRRig rig in VRRigCache.ActiveRigs)
+                if (rig != null && rig != VRRig.LocalRig && rig != Main.GhostRig)
+                    rig.transform.rotation = GetRigEspRotation(rig);
+        }
+
+        public static void DisableShortMonkeys()
+        {
+            shortMonkeys = false;
+            RestoreRigScalesIfNeeded();
+        }
+
+        public static void DisableTallMonkeys()
+        {
+            tallMonkeys = false;
+            RestoreRigScalesIfNeeded();
+        }
+
+        public static void DisableSmallMonkeys()
+        {
+            smallMonkeys = false;
+            RestoreRigScalesIfNeeded();
+        }
+
+        public static void DisableBigMonkeys()
+        {
+            bigMonkeys = false;
+            RestoreRigScalesIfNeeded();
+        }
+
+        public static void DisableFlatMonkeys()
+        {
+            flatMonkeys = false;
+            RestoreRigScalesIfNeeded();
+        }
+
+        public static void Disable2DMonkeys()
+        {
+            twoDMonkeys = false;
+            RestoreRigScalesIfNeeded();
+        }
+
+        public static void DisableBigHeadMonkeys()
+        {
+            bigHeadMonkeys = false;
+            foreach (var kv in rigEspOriginalHeadScales)
+                if (kv.Key != null && kv.Key.headMesh != null)
+                    kv.Key.headMesh.transform.localScale = kv.Value;
+            rigEspOriginalHeadScales.Clear();
+        }
+
+        public static void DisableBigHandsMonkeys()
+        {
+            bigHandsMonkeys = false;
+            foreach (var kv in rigEspOriginalHandScales)
+            {
+                if (kv.Value.left != null)
+                    kv.Value.left.localScale = kv.Value.leftScale;
+                if (kv.Value.right != null)
+                    kv.Value.right.localScale = kv.Value.rightScale;
+            }
+            rigEspOriginalHandScales.Clear();
+        }
+
+        public static void DisableCosmeticsOnlyMonkeys()
+        {
+            cosmeticsOnlyMonkeys = false;
+            foreach (VRRig rig in cosmeticsOnlyRigs)
+            {
+                if (rig == null)
+                    continue;
+                if (rig.mainSkin != null)
+                    rig.mainSkin.enabled = true;
+                if (rig.bodyRenderer != null && rig.bodyRenderer.ActiveBody != null)
+                    rig.bodyRenderer.ActiveBody.enabled = true;
+                if (rig.headMesh != null && rig.headMesh.TryGetComponent<Renderer>(out Renderer headRenderer))
+                    headRenderer.enabled = true;
+            }
+            cosmeticsOnlyRigs.Clear();
+        }
+
+        private static GameObject proxHudObj;
+        private static GameObject proxCamObj;
+        private static Camera proxCam;
+        private static RenderTexture proxCamRT;
+        private static Material proxCamMat;
+        private static Text proxCamLabel;
+        private static float proxCamRange = 12f;
+        private static int proxCamRangeIndex = 2;
+
+        public static void ChangeProximityCamRange(bool positive = true)
+        {
+            float[] ranges = { 6f, 9f, 12f, 18f, 25f };
+            string[] labels = { "6m", "9m", "12m", "18m", "25m" };
+
+            proxCamRangeIndex = positive ? proxCamRangeIndex + 1 : proxCamRangeIndex - 1;
+            proxCamRangeIndex %= ranges.Length;
+            if (proxCamRangeIndex < 0)
+                proxCamRangeIndex = ranges.Length - 1;
+
+            proxCamRange = ranges[proxCamRangeIndex];
+            Buttons.GetIndex("Change Proximity Cam Range").overlapText = "Proximity Cam Range <color=grey>[</color><color=green>" + labels[proxCamRangeIndex] + "</color><color=grey>]</color>";
+        }
+
+        private static void InitProximityPlayerCam()
+        {
+            if (proxCamRT == null)
+            {
+                proxCamRT = new RenderTexture(256, 256, 16, RenderTextureFormat.ARGB32)
+                {
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp
+                };
+                proxCamRT.Create();
+            }
+
+            if (proxCamObj == null)
+            {
+                proxCamObj = new GameObject("iiMenu_ProxPlayerCam");
+                proxCam = proxCamObj.AddComponent<Camera>();
+                Camera main = Camera.main ?? (GorillaTagger.Instance != null && GorillaTagger.Instance.mainCamera != null ? GorillaTagger.Instance.mainCamera.GetComponent<Camera>() : null);
+                if (main != null)
+                    proxCam.CopyFrom(main);
+                proxCam.targetTexture = proxCamRT;
+                proxCam.stereoTargetEye = StereoTargetEyeMask.None;
+                proxCam.depth = (main != null ? main.depth : 0f) - 11f;
+                int mask = main != null && main.cullingMask != 0 ? main.cullingMask : -1;
+                proxCam.cullingMask = mask & ~(1 << 19) & ~(1 << 5);
+                proxCam.nearClipPlane = 0.25f;
+                proxCam.farClipPlane = 60f;
+                proxCam.fieldOfView = 90f;
+
+                UniversalAdditionalCameraData camData = proxCamObj.GetComponent<UniversalAdditionalCameraData>() ?? proxCamObj.AddComponent<UniversalAdditionalCameraData>();
+                if (camData != null)
+                {
+                    camData.renderType = CameraRenderType.Base;
+                    camData.allowXRRendering = false;
+                    camData.renderShadows = false;
+                    camData.renderPostProcessing = false;
+                }
+            }
+
+            proxHudObj = new GameObject("iiMenu_ProxCamHud");
+            Canvas canvas = proxHudObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            CanvasScaler scaler = proxHudObj.AddComponent<CanvasScaler>();
+            scaler.dynamicPixelsPerUnit = 2f;
+            RectTransform rootRect = proxHudObj.GetComponent<RectTransform>();
+            rootRect.sizeDelta = new Vector2(210f, 232f);
+
+            GameObject frame = new GameObject("Frame");
+            frame.transform.SetParent(proxHudObj.transform, false);
+            RectTransform frameRect = frame.AddComponent<RectTransform>();
+            frameRect.sizeDelta = new Vector2(206f, 228f);
+            Image frameImg = frame.AddComponent<Image>();
+            frameImg.color = new Color32(14, 18, 24, 235);
+
+            CreateMinimapColorBar(frame.transform, new Vector2(0f, 113f), new Vector2(206f, 2f), new Color32(70, 160, 255, 220));
+            CreateMinimapColorBar(frame.transform, new Vector2(0f, -113f), new Vector2(206f, 2f), new Color32(50, 60, 75, 255));
+            CreateMinimapColorBar(frame.transform, new Vector2(-102f, 0f), new Vector2(2f, 228f), new Color32(50, 60, 75, 255));
+            CreateMinimapColorBar(frame.transform, new Vector2(102f, 0f), new Vector2(2f, 228f), new Color32(50, 60, 75, 255));
+
+            GameObject viewBox = new GameObject("ViewBox");
+            viewBox.transform.SetParent(proxHudObj.transform, false);
+            RectTransform viewRect = viewBox.AddComponent<RectTransform>();
+            viewRect.anchoredPosition = new Vector2(0f, -9f);
+            viewRect.sizeDelta = new Vector2(198f, 198f);
+
+            RawImage raw = viewBox.AddComponent<RawImage>();
+            proxCamMat = new Material(Shader.Find("UI/Default") ?? SpritesDefaultShader)
+            {
+                mainTexture = proxCamRT,
+                color = Color.white
+            };
+            raw.material = proxCamMat;
+            raw.texture = proxCamRT;
+
+            GameObject labelObj = new GameObject("Label");
+            labelObj.transform.SetParent(proxHudObj.transform, false);
+            RectTransform labelRect = labelObj.AddComponent<RectTransform>();
+            labelRect.anchoredPosition = new Vector2(0f, 100f);
+            labelRect.sizeDelta = new Vector2(196f, 22f);
+            proxCamLabel = labelObj.AddComponent<Text>();
+            proxCamLabel.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            proxCamLabel.fontSize = 15;
+            proxCamLabel.alignment = TextAnchor.MiddleCenter;
+            proxCamLabel.color = Color.white;
+        }
+
+        public static void ProximityPlayerCam()
+        {
+            Camera mainCam = Camera.main ?? (GorillaTagger.Instance != null && GorillaTagger.Instance.mainCamera != null ? GorillaTagger.Instance.mainCamera.GetComponent<Camera>() : null);
+            if (mainCam == null)
+                return;
+
+            if (proxHudObj == null || proxCam == null)
+                InitProximityPlayerCam();
+
+            Vector3 myPos = mainCam.transform.position;
+            VRRig nearest = null;
+            float bestDist = proxCamRange;
+
+            if (VRRigCache.ActiveRigs != null)
+            {
+                foreach (VRRig rig in VRRigCache.ActiveRigs)
+                {
+                    if (rig == null || rig == VRRig.LocalRig || rig == Main.GhostRig)
+                        continue;
+                    Vector3 rigPos = rig.headMesh != null ? rig.headMesh.transform.position : rig.transform.position;
+                    float dist = Vector3.Distance(myPos, rigPos);
+                    if (dist < bestDist)
+                    {
+                        bestDist = dist;
+                        nearest = rig;
+                    }
+                }
+            }
+
+            if (nearest == null)
+            {
+                if (proxCam != null && proxCam.enabled)
+                    proxCam.enabled = false;
+                if (proxHudObj != null && proxHudObj.activeSelf)
+                    proxHudObj.SetActive(false);
+                return;
+            }
+
+            if (!proxHudObj.activeSelf)
+                proxHudObj.SetActive(true);
+            if (!proxCam.enabled)
+                proxCam.enabled = true;
+
+            Transform head = nearest.headMesh != null ? nearest.headMesh.transform : nearest.transform;
+            proxCam.transform.SetPositionAndRotation(head.position + head.forward * 0.22f, head.rotation);
+
+            float playerScale = GorillaLocomotion.GTPlayer.Instance != null ? GorillaLocomotion.GTPlayer.Instance.scale : 1f;
+            proxHudObj.transform.position = mainCam.transform.TransformPoint(new Vector3(0.36f, 0.27f, 1.15f) * playerScale);
+            proxHudObj.transform.rotation = mainCam.transform.rotation;
+            proxHudObj.transform.localScale = Vector3.one * (0.0010f * playerScale);
+
+            int hudLayer = Buttons.GetIndex("Hidden on Camera").enabled || StreamerMode.Active ? 19 : 0;
+            if (proxHudObj.layer != hudLayer)
+                foreach (Transform t in proxHudObj.GetComponentsInChildren<Transform>(true))
+                    t.gameObject.layer = hudLayer;
+
+            if (proxCamLabel != null)
+            {
+                string pName = nearest.playerNameVisible;
+                if (string.IsNullOrEmpty(pName))
+                    pName = "Player";
+                proxCamLabel.text = $"{pName} ({bestDist:F1}m)";
+            }
+        }
+
+        public static void DisableProximityPlayerCam()
+        {
+            if (proxHudObj != null)
+                Object.Destroy(proxHudObj);
+            if (proxCamObj != null)
+                Object.Destroy(proxCamObj);
+            if (proxCamRT != null)
+            {
+                proxCamRT.Release();
+                Object.Destroy(proxCamRT);
+            }
+            if (proxCamMat != null)
+                Object.Destroy(proxCamMat);
+            proxHudObj = null;
+            proxCamObj = null;
+            proxCam = null;
+            proxCamRT = null;
+            proxCamMat = null;
+            proxCamLabel = null;
+        }
+
+        private static SkinnedMeshRenderer lastJoinedOverlay, lastJoinedSource;
+        private static Material lastJoinedSkinMaterial, lastJoinedBoxMaterial;
+        private static LineRenderer lastJoinedOutline;
+        private static readonly Dictionary<VRRig, TextMeshPro> colorCodeLabels = new Dictionary<VRRig, TextMeshPro>();
+        private static readonly List<VRRig> staleColorCodeLabels = new List<VRRig>();
+        private static readonly Vector3[] lastJoinedCorners = new Vector3[4];
+
+        private static VRRig LatestJoinedRig()
+        {
+            VRRig rig = RigUtilities.GetVRRigFromPlayer(Main.latestJoinedPlayer);
+            return rig && !rig.isLocal && VRRigCache.ActiveRigs.Contains(rig) ? rig : null;
+        }
+
+        private static int PlayerExtrasLayer => Buttons.GetIndex("Hidden on Camera").enabled || StreamerMode.Active ? 19 : 2;
+        private static Material CreateTintMaterial() => new Material(Shader.Find("GUI/Text Shader"));
+
+        internal static void LastJoinedChams()
+        {
+            VRRig rig = LatestJoinedRig();
+            SkinnedMeshRenderer skin = rig ? rig.mainSkin : null;
+            if (!skin) { DisableLastJoinedChams(); return; }
+            if (lastJoinedSource != skin || !lastJoinedOverlay || lastJoinedOverlay.sharedMesh != skin.sharedMesh)
+            {
+                DisableLastJoinedChams();
+                lastJoinedSource = skin;
+                lastJoinedOverlay = new GameObject("Last Joined Chams").AddComponent<SkinnedMeshRenderer>();
+                lastJoinedOverlay.transform.SetParent(skin.transform, false);
+                lastJoinedOverlay.sharedMesh = skin.sharedMesh;
+                lastJoinedOverlay.rootBone = skin.rootBone;
+                lastJoinedOverlay.bones = skin.bones;
+                lastJoinedOverlay.localBounds = skin.localBounds;
+                lastJoinedOverlay.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lastJoinedOverlay.sharedMaterial = lastJoinedSkinMaterial = CreateTintMaterial();
+            }
+            lastJoinedOverlay.gameObject.layer = PlayerExtrasLayer;
+            lastJoinedSkinMaterial.color = rig.playerColor;
+        }
+
+        internal static void DisableLastJoinedChams()
+        {
+            if (lastJoinedOverlay) Object.Destroy(lastJoinedOverlay.gameObject);
+            if (lastJoinedSkinMaterial) Object.Destroy(lastJoinedSkinMaterial);
+            lastJoinedSource = lastJoinedOverlay = null;
+        }
+
+        internal static void LastJoinedBoxESP()
+        {
+            VRRig rig = LatestJoinedRig();
+            Camera cam = Main.MainCam;
+            if (!rig || !cam || !rig.mainSkin) { DisableLastJoinedBoxESP(); return; }
+            if (!lastJoinedOutline)
+            {
+                lastJoinedOutline = new GameObject("Last Joined Box").AddComponent<LineRenderer>();
+                lastJoinedOutline.loop = true;
+                lastJoinedOutline.useWorldSpace = true;
+                lastJoinedOutline.positionCount = 4;
+                lastJoinedOutline.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lastJoinedOutline.sharedMaterial = lastJoinedBoxMaterial = CreateTintMaterial();
+            }
+            lastJoinedOutline.gameObject.layer = PlayerExtrasLayer;
+            lastJoinedBoxMaterial.color = rig.playerColor;
+            Vector3 center = rig.mainSkin.bounds.center;
+            Vector3 side = cam.transform.right * (0.34f * rig.scaleFactor);
+            Vector3 up = cam.transform.up * (0.46f * rig.scaleFactor);
+            lastJoinedCorners[0] = center - side - up;
+            lastJoinedCorners[1] = center - side + up;
+            lastJoinedCorners[2] = center + side + up;
+            lastJoinedCorners[3] = center + side - up;
+            lastJoinedOutline.widthMultiplier = 0.012f * rig.scaleFactor;
+            lastJoinedOutline.SetPositions(lastJoinedCorners);
+        }
+
+        internal static void DisableLastJoinedBoxESP()
+        {
+            if (lastJoinedOutline) Object.Destroy(lastJoinedOutline.gameObject);
+            if (lastJoinedBoxMaterial) Object.Destroy(lastJoinedBoxMaterial);
+            lastJoinedOutline = null;
+        }
+
+        private static int ColorCodeDigit(float c) => Mathf.Clamp(Mathf.RoundToInt(c * 9f), 0, 9);
+
+        internal static void PlayerColorCodes()
+        {
+            staleColorCodeLabels.Clear();
+            foreach (var pair in colorCodeLabels)
+                if (!pair.Key || !pair.Value || !pair.Key.playerText1 || !VRRigCache.ActiveRigs.Contains(pair.Key))
+                    staleColorCodeLabels.Add(pair.Key);
+            foreach (VRRig key in staleColorCodeLabels)
+            {
+                if (colorCodeLabels[key]) Object.Destroy(colorCodeLabels[key].gameObject);
+                colorCodeLabels.Remove(key);
+            }
+            int layer = PlayerExtrasLayer;
+            foreach (VRRig rig in VRRigCache.ActiveRigs)
+            {
+                if (!rig || rig.isLocal || !rig.playerText1) continue;
+                TextMeshPro name = rig.playerText1;
+                if (!colorCodeLabels.TryGetValue(rig, out TextMeshPro label) || !label)
+                {
+                    label = new GameObject("Player Color Code").AddComponent<TextMeshPro>();
+                    label.transform.SetParent(name.transform, false);
+                    label.font = name.font;
+                    label.fontSharedMaterial = name.fontSharedMaterial;
+                    label.alignment = TextAlignmentOptions.Center;
+                    label.textWrappingMode = TextWrappingModes.NoWrap;
+                    colorCodeLabels[rig] = label;
+                }
+                if (label.transform.parent != name.transform) label.transform.SetParent(name.transform, false);
+                label.enabled = name.enabled;
+                label.gameObject.layer = layer == 19 ? 19 : name.gameObject.layer;
+                label.color = name.color;
+                label.fontSize = name.fontSize * 0.8f;
+                Bounds bounds = name.textBounds;
+                label.transform.localPosition = new Vector3(bounds.center.x + bounds.size.y * .12f, bounds.min.y - bounds.size.y * .65f, -.001f);
+                Color c = rig.playerColor;
+                int code = ColorCodeDigit(c.r) * 100 + ColorCodeDigit(c.g) * 10 + ColorCodeDigit(c.b);
+                if (string.IsNullOrEmpty(label.text) || label.text.Length != 3 || label.text[0] - '0' != code / 100 ||
+                    label.text[1] - '0' != code / 10 % 10 || label.text[2] - '0' != code % 10)
+                    label.text = code.ToString("D3");
+            }
+        }
+
+        internal static void DisablePlayerColorCodes()
+        {
+            foreach (TextMeshPro label in colorCodeLabels.Values)
+                if (label) Object.Destroy(label.gameObject);
+            colorCodeLabels.Clear();
+            staleColorCodeLabels.Clear();
+        }
+
+        internal static void ClearPlayerExtras()
+        {
+            DisableLastJoinedChams();
+            DisableLastJoinedBoxESP();
+            DisablePlayerColorCodes();
         }
     }
 }

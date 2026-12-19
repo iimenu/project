@@ -22,6 +22,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using GorillaTag;
 using Oculus.Platform;
 using TMPro;
@@ -44,16 +47,16 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Join Discord", method = Important.JoinDiscord, isTogglable = false, toolTip = "Invites you to join the ii <b>Reborn</b> Discord server."},
 
                 new ButtonInfo { buttonText = "Settings", method =() => CurrentCategoryName = "Settings", isTogglable = false, toolTip = "Opens the settings tab."},
-                //new ButtonInfo { buttonText = "<color=red>Admin Cosmetics</color>", method =() => CurrentCategoryName = "Admin Cosmetics", isTogglable = false, toolTip = "Opens the admin cosmetics page." },
+
                 new ButtonInfo { buttonText = "Players", method = Settings.PlayersTab, isTogglable = false, toolTip = "Opens the players tab."},
 
                 new ButtonInfo { buttonText = "Favorite Mods", method =() => CurrentCategoryName = "Favorite Mods", isTogglable = false, toolTip = "Opens your favorite mods. Favorite mods with left grip."},
                 new ButtonInfo { buttonText = "Enabled Mods", method =() => CurrentCategoryName = "Enabled Mods", isTogglable = false, toolTip = "Shows all mods you have enabled."},
                 new ButtonInfo { buttonText = "Room Mods", method =() => CurrentCategoryName = "Room Mods", isTogglable = false, toolTip = "Opens the room mods."},
                 new ButtonInfo { buttonText = "Important Mods", method =() => CurrentCategoryName = "Important Mods", isTogglable = false, toolTip = "Opens the important mods."},
-                new ButtonInfo { buttonText = "Configs", method = Config.EnterConfigsTab, isTogglable = false, toolTip = "Opens the configs mods."},
                 new ButtonInfo { buttonText = "Safety Mods", method =() => CurrentCategoryName = "Safety Mods", isTogglable = false, toolTip = "Opens the safety mods."},
                 new ButtonInfo { buttonText = "Movement Mods", method =() => CurrentCategoryName = "Movement Mods", isTogglable = false, toolTip = "Opens the movement mods."},
+                new ButtonInfo { buttonText = "Competitive", method =() => CurrentCategoryName = "Competitive", isTogglable = false, toolTip = "Opens the competitive mods."},
                 new ButtonInfo { buttonText = "Advantage Mods", method =() => CurrentCategoryName = "Advantage Mods", isTogglable = false, toolTip = "Opens the advantage mods."},
                 new ButtonInfo { buttonText = "Visual Mods", method =() => CurrentCategoryName = "Visual Mods", isTogglable = false, toolTip = "Opens the visual mods."},
                 new ButtonInfo { buttonText = "Fun Mods", method =() => CurrentCategoryName = "Fun Mods", isTogglable = false, toolTip = "Opens the fun mods."},
@@ -63,7 +66,6 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Master Mods", method =() => CurrentCategoryName = "Master Mods", isTogglable = false, toolTip = "Opens the master mods."},
                 new ButtonInfo { buttonText = "Overpowered Mods", method =() => CurrentCategoryName = "Overpowered Mods", isTogglable = false, toolTip = "Opens the overpowered mods."},
                 new ButtonInfo { buttonText = "Experimental Mods", method =() => CurrentCategoryName = "Experimental Mods", isTogglable = false, toolTip = "Opens the experimental mods."},
-                new ButtonInfo { buttonText = "External Mods", method = ExternalModsManager.EnterExternalMods, isTogglable = false, toolTip = "One-click installer for external mods. Downloads the mod into BepInEx/plugins, then restart."},
                 new ButtonInfo { buttonText = "Detected Mods", method = Detected.EnterDetectedTab, isTogglable = false, toolTip = "Opens the detected mods."},
 
                 new ButtonInfo { buttonText = "Music Player", method =() => CurrentCategoryName = "Music Player", isTogglable = false, toolTip = "Opens the music player page."},
@@ -75,6 +77,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Exit Settings", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page."},
 
                 new ButtonInfo { buttonText = "Menu Settings", method =() => CurrentCategoryName = "Menu Settings", isTogglable = false, toolTip = "Opens the settings for the menu."},
+                new ButtonInfo { buttonText = "Keyboard Settings", method = KeyboardSettings.EnterMenu, isTogglable = false, toolTip = "Opens customization settings for the VR Keyboard."},
                 new ButtonInfo { buttonText = "Category Settings", method = Settings.CategorySettings, isTogglable = false, toolTip = "Opens the settings for the categories."},
 
                 new ButtonInfo { buttonText = "Keybind Settings", method =() => { CurrentCategoryName = "Keybind Settings"; Settings.UpdateKeybindButtons(); }, isTogglable = false, toolTip = "Opens the settings for the keybinds."},
@@ -85,6 +88,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Room Settings", method =() => CurrentCategoryName = "Room Settings", isTogglable = false, toolTip = "Opens the settings for the room mods."},
                 new ButtonInfo { buttonText = "Safety Settings", method =() => CurrentCategoryName = "Safety Settings", isTogglable = false, toolTip = "Opens the settings for the safety mods."},
                 new ButtonInfo { buttonText = "Movement Settings", method =() => CurrentCategoryName = "Movement Settings", isTogglable = false, toolTip = "Opens the settings for the movement mods."},
+                new ButtonInfo { buttonText = "Competitive Settings", method =() => CurrentCategoryName = "Competitive Settings", isTogglable = false, toolTip = "Opens the settings for the competitive mods."},
                 new ButtonInfo { buttonText = "Advantage Settings", method =() => CurrentCategoryName = "Advantage Settings", isTogglable = false, toolTip = "Opens the settings for the advantage mods."},
                 new ButtonInfo { buttonText = "Discord RPC Settings", method =() => CurrentCategoryName = "Discord RPC Settings", isTogglable = false, toolTip = "Opens the settings for the Discord RPC."},
                 new ButtonInfo { buttonText = "Visual Settings", method =() => CurrentCategoryName = "Visual Settings", isTogglable = false, toolTip = "Opens the settings for the visual mods."},
@@ -96,6 +100,7 @@ namespace iiMenu.Menu
 
             new[] { // Menu Settings [2]
                 new ButtonInfo { buttonText = "Exit Menu Settings", method =() => CurrentCategoryName = "Settings", isTogglable = false, toolTip = "Returns you back to the settings menu."},
+                new ButtonInfo { buttonText = MenuTheme.Key, overlapText = "Themes", aliases = new[] { "Themes", "Menu Theme", "Untitled", "Hamburbur", "Sakura" }, method = ThemeBrowser.Open, isTogglable = false, toolTip = "Preview and apply a menu theme." },
 
                 new ButtonInfo { buttonText = "Right Hand", enableMethod = Settings.RightHand, disableMethod = Settings.LeftHand, toolTip = "Puts the menu on your right hand."},
                 new ButtonInfo { buttonText = "Both Hands", enableMethod =() => bothHands = true, disableMethod =() => bothHands = false, toolTip = "Puts the menu on your both of your hands."},
@@ -113,7 +118,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Transparent Menu", enableMethod =() => transparentMenu = true, disableMethod =() => transparentMenu = false, toolTip = "Makes the menu transparent."},
                 new ButtonInfo { buttonText = "Crystallize Menu", enableMethod =() => { crystallizeMenu = true; CustomBoardManager.BoardMaterial = CrystalMaterial; }, disableMethod =() => { crystallizeMenu = false ; CustomBoardManager.BoardMaterial = null; }, toolTip = "Turns the menu into crystals."},
                 new ButtonInfo { buttonText = "Explode Menu", enableMethod =() => explodeMenu = true, disableMethod =() => explodeMenu = false, toolTip = "Makes the menu explode when closing it."},
-                new ButtonInfo { buttonText = "Thick Menu", enableMethod =() => thinMenu = false, disableMethod =() => thinMenu = true, toolTip = "Makes the menu thin."},
+                new ButtonInfo { buttonText = "Thick Menu", enableMethod =() => thinMenu = false, disableMethod =() => thinMenu = true, toolTip = "Makes the menu thicker."},
                 new ButtonInfo { buttonText = "Long Menu", enableMethod =() => longmenu = true, disableMethod =() => longmenu = false, toolTip = "Makes the menu long."},
                 new ButtonInfo { buttonText = "Flip Menu", enableMethod =() => flipMenu = true, disableMethod =() => flipMenu = false, toolTip = "Flips the menu to the back of your hand."},
 
@@ -171,7 +176,6 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Reset System Prompt", method = Settings.ResetSystemPrompt, isTogglable = false, toolTip = "Resets the system prompt for the AI Assistant."},
 
                 new ButtonInfo { buttonText = "Player Select", method = Settings.PlayerSelect, toolTip = "Spawns a line in your hand when moving your hand away from the menu that you can select players with."},
-                new ButtonInfo { buttonText = "Menu Intro", enableMethod = Settings.MenuIntro, toolTip = "Plays an intro for the menu."},
 
                 new ButtonInfo { buttonText = "Annoying Mode", enableMethod =() => annoyingMode = true, disableMethod = Settings.AnnoyingModeOff, toolTip = "Turns on the April Fools 2024 settings."},
                 new ButtonInfo { buttonText = "Lowercase Mode", enableMethod =() => lowercaseMode = true, disableMethod =() => lowercaseMode = false, toolTip = "Makes the entire menu's text lowercase."},
@@ -181,7 +185,8 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Change Menu Language", overlapText = "Change Menu Language <color=grey>[</color><color=green>English</color><color=grey>]</color>", method =() => Settings.ChangeMenuLanguage(), enableMethod =() => Settings.ChangeMenuLanguage(), disableMethod =() => Settings.ChangeMenuLanguage(false), incremental = true, isTogglable = false, toolTip = "Changes the language of the menu."},
                 new ButtonInfo { buttonText = "Change Menu Button", overlapText = "Change Menu Button <color=grey>[</color><color=green>Secondary</color><color=grey>]</color>", method =() => Settings.ChangeMenuButton(), enableMethod =() => Settings.ChangeMenuButton(), disableMethod =() => Settings.ChangeMenuButton(false), incremental = true, isTogglable = false, toolTip = "Changes the button used to open menu."},
                 new ButtonInfo { buttonText = "Menu Toggle Button", enableMethod =() => toggleButton = true, disableMethod =() => toggleButton = false, toolTip = "Allows the menu to be toggled on and off with the menu button."},
-                new ButtonInfo { buttonText = "Change Menu Theme", method =() => Settings.ChangeMenuTheme(), enableMethod =() => Settings.ChangeMenuTheme(), disableMethod =() => Settings.ChangeMenuTheme(false), incremental = true, isTogglable = false, toolTip = "Changes the theme of the menu."},
+                new ButtonInfo { buttonText = "Single Column Lists", enableMethod = () => RebornLayout.SingleColumn = true, disableMethod = () => RebornLayout.SingleColumn = false, toolTip = "Keep long mod and player lists in one column on the Reborn prefab." },
+                new ButtonInfo { buttonText = RebornLayout.AssetSwitch, aliases = new[] { RebornLayout.GameObjectSwitch, "Use Original Menu" }, enableMethod = () => RebornLayout.SelectAssetMenu(true), disableMethod = () => RebornLayout.SelectAssetMenu(false), toolTip = "Switch between the code-built GameObject menu and the Reborn asset prefab." },
                 new ButtonInfo { buttonText = "Dev Themes", method =() => CurrentCategoryName = "Dev Themes", isTogglable = false, toolTip = "Opens the Dev Themes page."},
                 new ButtonInfo { buttonText = "Slow Gradient Fade", enableMethod =() => slowFadeColors = true, disableMethod =() => slowFadeColors = false, toolTip = "Makes gradient themes fade slower on the background."},
                 new ButtonInfo { buttonText = "Change Menu Scale", overlapText = "Change Menu Scale <color=grey>[</color><color=green>1</color><color=grey>]</color>", method =() => Settings.ChangeMenuScale(), enableMethod =() => Settings.ChangeMenuScale(), disableMethod =() => Settings.ChangeMenuScale(false), incremental = true, isTogglable = false, toolTip = "Changes the scale of the menu."},
@@ -218,6 +223,7 @@ namespace iiMenu.Menu
 
                 new ButtonInfo { buttonText = "Change Gun Line Quality", overlapText = "Change Gun Line Quality <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Settings.ChangeGunLineQuality(), enableMethod =() => Settings.ChangeGunLineQuality(), disableMethod =() => Settings.ChangeGunLineQuality(false), incremental = true, isTogglable = false, toolTip = "Changes the amount of points on your gun."},
                 new ButtonInfo { buttonText = "Change Gun Variation", overlapText = "Change Gun Variation <color=grey>[</color><color=green>Default</color><color=grey>]</color>", method =() => Settings.ChangeGunVariation(), enableMethod =() => Settings.ChangeGunVariation(), disableMethod =() => Settings.ChangeGunVariation(false), incremental = true, isTogglable = false, toolTip = "Changes the look of the gun."},
+                new ButtonInfo { buttonText = "Pointer Only Gun", enableMethod = () => RebornGun.PointerOnly = true, disableMethod = () => RebornGun.PointerOnly = false, toolTip = "Hide the pistol model and draw the line from the original GunLib origin." },
                 new ButtonInfo { buttonText = "Change Gun Direction", overlapText = "Change Gun Direction <color=grey>[</color><color=green>Default</color><color=grey>]</color>", method =() => Settings.ChangeGunDirection(), enableMethod =() => Settings.ChangeGunDirection(), disableMethod =() => Settings.ChangeGunDirection(false), incremental = true, isTogglable = false, toolTip = "Changes the direction of the gun."},
 
                 new ButtonInfo { buttonText = "Gun Sounds", enableMethod =() => GunSounds = true, disableMethod =() => GunSounds = false, toolTip = "Plays laser sounds when interacting with the gun."},
@@ -330,20 +336,17 @@ namespace iiMenu.Menu
 
                 new ButtonInfo { buttonText = "Grip Noclip", toolTip = "Activates noclip with your <color=green>grip</color> instead."},
                 new ButtonInfo { buttonText = "Constant Noclip", method = Movement.ConstantNoclip, disableMethod = Movement.DisableConstantNoclip, toolTip = "Keeps your noclip activated even when not holding any buttons."},
-                new ButtonInfo { buttonText = "Left Hand Wall Walk", method =() => Movement.leftWallWalk = true, disableMethod =() => Movement.leftWallWalk = false, toolTip = "Swaps the wall walk mod to your left hand."},
-                new ButtonInfo { buttonText = "Both Hands Wall Walk", method =() => Movement.bothWallWalk = true, disableMethod =() => Movement.bothWallWalk = false, toolTip = "Allows you to use wall walk with both of your hands."},
+                new ButtonInfo { buttonText = "Pathfinder Auto Stop", enabled = true, enableMethod =() => Movement.pathfinderAutoStop = true, disableMethod =() => Movement.pathfinderAutoStop = false, toolTip = "Automatically stops Pathfinder Gun when it reaches the target."},
+                new ButtonInfo { buttonText = "Follow Pathfinder", enabled = false, enableMethod =() => Movement.followPathfinder = true, disableMethod =() => Movement.followPathfinder = false, toolTip = "Makes your player and camera follow the Pathfinder rig instead of leaving your ghost free."},
 
                 new ButtonInfo { buttonText = "Change Fly Speed", overlapText = "Change Fly Speed <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeFlySpeed(), enableMethod =() => Movement.ChangeFlySpeed(), disableMethod =() => Movement.ChangeFlySpeed(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the fly mods, such as Iron Man."},
                 new ButtonInfo { buttonText = "Change Playspace Abuse Speed", overlapText = "Change Playspace Abuse Speed <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangePlayspaceAbuseSpeed(), enableMethod =() => Movement.ChangePlayspaceAbuseSpeed(), disableMethod =() => Movement.ChangePlayspaceAbuseSpeed(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the playspace abuse mods."},
                 new ButtonInfo { buttonText = "Change Arm Length", overlapText = "Change Arm Length <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeArmLength(), enableMethod =() => Movement.ChangeArmLength(), disableMethod =() => Movement.ChangeArmLength(false), incremental = true, isTogglable = false, toolTip = "Changes the length of the long arm mods."},
                 new ButtonInfo { buttonText = "Change Speed Boost Amount", overlapText = "Change Speed Boost Amount <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeSpeedBoostAmount(), enableMethod =() => Movement.ChangeSpeedBoostAmount(), disableMethod =() => Movement.ChangeSpeedBoostAmount(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the speed boost mod."},
-                new ButtonInfo { buttonText = "Change Wall Walk Strength", overlapText = "Change Wall Walk Strength <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeWallWalkStrength(), enableMethod =() => Movement.ChangeWallWalkStrength(), disableMethod =() => Movement.ChangeWallWalkStrength(false), incremental = true, isTogglable = false, toolTip = "Changes the strength of the wall walk mod."},
-                new ButtonInfo { buttonText = "Change Pull Mod Power", overlapText = "Change Pull Mod Power <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangePullModPower(), enableMethod =() => Movement.ChangePullModPower(), disableMethod =() => Movement.ChangePullModPower(false), incremental = true, isTogglable = false, toolTip = "Changes the power of the pull mod."},
                 new ButtonInfo { buttonText = "Change Prediction Amount", overlapText = "Change Prediction Amount <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangePredictionAmount(), enableMethod =() => Movement.ChangePredictionAmount(), disableMethod =() => Movement.ChangePredictionAmount(false), incremental = true, isTogglable = false, toolTip = "Changes the power of the predictions."},
                 new ButtonInfo { buttonText = "Change Timer Speed", overlapText = "Change Timer Speed <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeTimerSpeed(), enableMethod =() => Movement.ChangeTimerSpeed(), disableMethod =() => Movement.ChangeTimerSpeed(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the timer mod."},
                 new ButtonInfo { buttonText = "cdSpeed", overlapText = "Change Drive Speed <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeDriveSpeed(), enableMethod =() => Movement.ChangeDriveSpeed(), disableMethod =() => Movement.ChangeDriveSpeed(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the drive mod."},
                 new ButtonInfo { buttonText = "Change Fast Ropes Speed", overlapText = "Change Fast Ropes Speed <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeFastRopesSpeed(), enableMethod =() => Movement.ChangeFastRopesSpeed(), disableMethod =() => Movement.ChangeFastRopesSpeed(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the Fast Ropes mod."},
-                new ButtonInfo { buttonText = "Change Auto Branch Speed", overlapText = "Change Auto Branch Speed <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeAutoBranchSpeed(), enableMethod =() => Movement.ChangeAutoBranchSpeed(), disableMethod =() => Movement.ChangeAutoBranchSpeed(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the Auto Branch mod."},
                 new ButtonInfo { buttonText = "Change Weeping Rig Time", overlapText = "Change Weeping Rig Time <color=grey>[</color><color=green>3s</color><color=grey>]</color>", method =() => Movement.ChangeWeepingRigTime(), enableMethod =() => Movement.ChangeWeepingRigTime(), disableMethod =() => Movement.ChangeWeepingRigTime(false), incremental = true, isTogglable = false, toolTip = "Changes the observation time required to trigger weeping rig (Instant, 1s, 3s, 5s)."},
                 new ButtonInfo { buttonText = "Factored Speed Boost", toolTip = "Factors your current speed into the speed boost, giving you a positive effect even if you're tagged."},
                 new ButtonInfo { buttonText = "Disable Max Speed Modification", toolTip = "Makes your max speed not change, so you can't be detected of using a speed boost."},
@@ -422,6 +425,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Dump World State", overlapText = "Dump Map State", method = Important.DumpWorldState, isTogglable = false, toolTip = "Writes everything the game can see of the world to the BepInEx log, to diagnose a missing map." },
 
                 new ButtonInfo { buttonText = "Join Last Room", method =() => PhotonNetworkController.Instance.AttemptToJoinSpecificRoom(lastRoom, JoinType.Solo), isTogglable = false, toolTip = "Joins the last room you left."},
+                new ButtonInfo { buttonText = "Room History", method = RoomHistory.EnterRoomHistory, isTogglable = false, toolTip = "Shows your last 30 rooms. Join them again or open their join/leave logs."},
                 new ButtonInfo { buttonText = "Join Random", method = Important.JoinRandom, isTogglable = false, toolTip = "Joins a random public room." },
 
                 new ButtonInfo { buttonText = "Create Public", method =() => { if (GetIndex("20 Player Rooms").enabled) Important.CreateRoom($"@{Important.RandomRoomName()}", true); else Important.CreateRoom(Important.RandomRoomName(), true); }, isTogglable = false, toolTip = "Creates a public room."},
@@ -524,10 +528,8 @@ namespace iiMenu.Menu
 
                 new ButtonInfo { buttonText = "PC Button Click", aliases = new[] { "PC Click" }, method = Important.PCButtonClick, disableMethod = Important.DisablePCButtonClick, toolTip = "Lets you click in-game buttons with your mouse, hold down shit to unlock mouse."},
                 new ButtonInfo { buttonText = "PC Controller Emulation", method = Important.PCControllerEmulation, toolTip = "Allows you to press buttons on your in-game controllers using your keyboard."},
-                new ButtonInfo { buttonText = "Unlock Competitive Queue", method =() => GorillaComputer.instance.CompQueueUnlockButtonPress(), isTogglable = false, toolTip = "Permanently unlocks the competitive queue."},
                 new ButtonInfo { buttonText = "Change Queue to Default", overlapText = "Change Queue <color=grey>[</color><color=green>Default</color><color=grey>]</color>", method =() => GorillaComputer.instance.currentQueue = "DEFAULT", isTogglable = false, toolTip = "Changes your queue to default."},
                 new ButtonInfo { buttonText = "Change Queue to Minigames", overlapText = "Change Queue <color=grey>[</color><color=green>Minigames</color><color=grey>]</color>", method =() => GorillaComputer.instance.currentQueue = "MINIGAMES", isTogglable = false, toolTip = "Changes your queue to minigames."},
-                new ButtonInfo { buttonText = "Change Queue to Competitive", overlapText = "Change Queue <color=grey>[</color><color=green>Competitive</color><color=grey>]</color>", method =() => GorillaComputer.instance.currentQueue = "COMPETITIVE", isTogglable = false, toolTip = "Changes your queue to competitive."},
 
                 new ButtonInfo { buttonText = "Change Target Gamemode <color=grey>[</color><color=green>Casual</color><color=grey>]</color>", method =() => GorillaComputer.instance.SetGameModeWithoutButton("Casual"), isTogglable = false, toolTip = "Changes your target gamemode to casual."},
                 new ButtonInfo { buttonText = "Change Target Gamemode <color=grey>[</color><color=green>Infection</color><color=grey>]</color>", method =() => GorillaComputer.instance.SetGameModeWithoutButton("Infection"), isTogglable = false, toolTip = "Changes your target gamemode to infection."},
@@ -546,7 +548,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Connect to US West", aliases = new[] { "Connect to USW", "USW VPN", "US West VPN", "Connect to United States West", "United States West VPN" }, method =() => Important.ConnectToRegion("usw"), toolTip = "Connects you to the western United States servers."},
                 new ButtonInfo { buttonText = "Connect to EU", aliases = new[] { "EU VPN", "Connect to Europe", "Europe VPN" }, method =() => Important.ConnectToRegion("eu"), toolTip = "Connects you to the Europe servers."},
 
-                new ButtonInfo { buttonText = "Reauthenticate", method = MothershipAuthenticator.Instance.BeginLoginFlow, isTogglable = false, toolTip = "Restarts the login flow that happens at the beginning of the game."},
+                new ButtonInfo { buttonText = "Reauthenticate", method =() => MothershipAuthenticator.Instance?.BeginLoginFlow(), isTogglable = false, toolTip = "Restarts the login flow that happens at the beginning of the game."},
             },
 
             new[] { // Safety Mods [8]
@@ -555,8 +557,6 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "AntiAutoMute <color=grey>[</color><color=green>Recommended</color><color=grey>]</color>", method = Overpowered.AntiAutoMute, disableMethod =() => { GorillaTagger.moderationMutedTime = -1f; }, toolTip = "Disables moderation mute, clears word lists, and turns off automute." },
 
                 new ButtonInfo { buttonText = "Recommended Safety Mods", aliases = new[] { "Anti Ban" }, method = Safety.GeneralSafety, disableMethod = Safety.DisableGeneral, toolTip = "Has the effects of some good general safety mods while enabled." },
-
-                new ButtonInfo { buttonText = "No Finger Movement", aliases = new[] { "Disable Fingers" }, method = Safety.NoFinger, toolTip = "Makes your fingers not move, so you can use wall walk without getting called out." },
                 new ButtonInfo {
                                   buttonText = "Pull Your Id",
                                   aliases = new[] { "Pulls Id" },
@@ -648,6 +648,9 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Slingshot Bark Fly <color=grey>[</color><color=green>J</color><color=grey>]</color>", overlapText = "Slingshot Bark Fly <color=grey>[</color><color=green>J</color><color=grey>]</color> <color=grey>[</color><color=green>Arrows</color><color=grey>]</color>", method = Movement.VelocityBarkFly, toolTip = "Acts like the fly that Bark has, mixed with slingshot fly. Credits to KyleTheScientist."},
                 new ButtonInfo { buttonText = "WASD Fly", aliases = new[] { "PC Fly" }, enableMethod =() => { Movement.lastPosition = GorillaTagger.Instance.rigidbody.transform.position; }, method = Movement.WASDFly, disableMethod =() => { if (GTPlayer.Instance != null && GTPlayer.Instance.GetControllerTransform(false) != null) GTPlayer.Instance.GetControllerTransform(false).parent.rotation = Quaternion.Euler(0, 0, 0); }, toolTip = "Moves your rig with <color=green>WASD</color>."},
 
+                new ButtonInfo { buttonText = "Pathfinder Gun", method = Movement.PathfinderGun, disableMethod = Movement.DisablePathfinderGun, toolTip = "Hold trigger to send your rig pathfinding like an AI up walls and across surfaces, then release to teleport where it stops."},
+                new ButtonInfo { buttonText = "Pathfinder Tag", method = Movement.PathfinderTag, disableMethod = Movement.DisablePathfinderTag, toolTip = "AI plays Tag automatically: evades tagged players using walls/trees when untagged, and locks onto & tags the player furthest from taggers when tagged."},
+
                 new ButtonInfo { buttonText = "Dash <color=grey>[</color><color=green>A</color><color=grey>]</color>", overlapText = "Dash <color=grey>[</color><color=green>A</color><color=grey>]</color> <color=grey>[</color><color=green>E</color><color=grey>]</color>", method = Movement.Dash, toolTip = "Flings your character forwards when pressing <color=green>A</color>."},
                 new ButtonInfo { buttonText = "Reverse Velocity <color=grey>[</color><color=green>A</color><color=grey>]</color>", overlapText = "Reverse Velocity <color=grey>[</color><color=green>A</color><color=grey>]</color> <color=grey>[</color><color=green>E</color><color=grey>]</color>", method = Movement.ReverseVelocity, toolTip = "Reverses your current velocity when you press <color=green>A</color>."},
                 new ButtonInfo { buttonText = "Bird Fly", method = Movement.BirdFly, toolTip = "Makes you fly like a bird when you flap your wings."},
@@ -670,8 +673,6 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Auto Funny Run <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Auto Funny Run <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.AutoFunnyRun, toolTip = "Makes your character automatically funny run when holding <color=green>grip</color>."},
                 new ButtonInfo { buttonText = "Auto Pinch Climb <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Auto Pinch Climb <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.AutoPinchClimb, toolTip = "Makes your character automatically pinch climb when holding <color=green>grip</color>."},
                 new ButtonInfo { buttonText = "Auto Elevator Climb <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Auto Elevator Climb <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.AutoElevatorClimb, toolTip = "Makes your character automatically elevator climb when holding <color=green>grip</color>."},
-                new ButtonInfo { buttonText = "Auto Branch <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Auto Branch <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.AutoBranch, toolTip = "Makes your character automatically branch when holding <color=green>grip</color>."},
-                new ButtonInfo { buttonText = "Change Auto Branch Speed", overlapText = "Change Auto Branch Speed <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeAutoBranchSpeed(), enableMethod =() => Movement.ChangeAutoBranchSpeed(), disableMethod =() => Movement.ChangeAutoBranchSpeed(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the Auto Branch mod."},
 
                 new ButtonInfo { buttonText = "Force Tag Freeze", method = Movement.ForceTagFreeze, disableMethod = Movement.NoTagFreeze, toolTip = "Forces tag freeze on your character."},
                 new ButtonInfo { buttonText = "No Tag Freeze", method = Movement.NoTagFreeze, toolTip = "Disables tag freeze on your character."},
@@ -684,8 +685,6 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Rewind <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Rewind <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", aliases = new[] { "Reverse" }, method = Movement.Rewind, disableMethod = Movement.ClearRewind, toolTip = "Brings you back in time when holding <color=green>trigger</color>."},
                 new ButtonInfo { buttonText = "Macros", method =() => CurrentCategoryName = "Macros", isTogglable = false, toolTip = "Opens a category to manage your macros."},
 
-                new ButtonInfo { buttonText = "Wall Walk <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Wall Walk <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.WallWalk, toolTip = "Makes you get brought towards any wall you touch when holding <color=green>grip</color>."},
-                new ButtonInfo { buttonText = "Legitimate Wall Walk <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Legitimate Wall Walk <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.LegitimateWallWalk, toolTip = "Makes you get brought towards any wall you touch when holding <color=green>grip</color>, but less noticable."},
                 new ButtonInfo { buttonText = "Spider Walk", method = Movement.SpiderWalk, disableMethod = Movement.UnflipCharacter, toolTip = "Makes your gravity and character towards any wall you touch. This may cause motion sickness."},
 
                 new ButtonInfo { buttonText = "Teleport to Random", method = Movement.TeleportToRandom, isTogglable = false, toolTip = "Teleports you to a random player."},
@@ -702,8 +701,6 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Telekinesis", method = Movement.Telekinesis, toolTip = "Lets people control you with nothing but the power of their finger."},
                 new ButtonInfo { buttonText = "Safety Bubble", method = Movement.SafetyBubble, toolTip = "Moves you away from players if they get too close to you."},
                 new ButtonInfo { buttonText = "Solid Players", aliases = new[] { "Solid Monke" }, method = Movement.SolidPlayers, disableMethod = Movement.DisableSolidPlayers, toolTip = "Lets you walk on top of other players."},
-                new ButtonInfo { buttonText = "Pull Mod <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Pull Mod <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.PullMod, toolTip = "Pulls you more whenever you walk to simulate speed without modifying your velocity."},
-                new ButtonInfo { buttonText = "Grounded Pull Mod <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Grounded Pull Mod <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.GroundedPullMod, toolTip = "Pulls you smoothly only while grounded with grip held."},
                 new ButtonInfo { buttonText = "Ice Skate", method = Movement.IceSkate, disableMethod = Movement.DisableIceSkate, toolTip = "Push your arms back while grounded to push off and glide smoothly like on an ice rink."},
                 new ButtonInfo { buttonText = "Long Jump <color=grey>[</color><color=green>A</color><color=grey>]</color>", overlapText = "Playspace Abuse <color=grey>[</color><color=green>A</color><color=grey>]</color> <color=grey>[</color><color=green>E</color><color=grey>]</color>", aliases = new[] { "Long Jump" }, method = Movement.PlayspaceAbuse, toolTip = "Makes you look like you're legitimately long jumping when holding <color=green>A</color>."},
                 new ButtonInfo { buttonText = "Velocity Long Arms", overlapText = "Predictions", aliases = new[] { "Velocity Long Arms" }, enableMethod = Movement.CreateVelocityTrackers, method = Movement.VelocityLongArms, disableMethod = Movement.DestroyVelocityTrackers, toolTip = "Moves your arms farther depending on how fast you move them."},
@@ -722,7 +719,6 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Slip Slap", enableMethod = Movement.SlipSlap, disableMethod = Movement.DisableSlipSlap, toolTip = "Allows you to slip slap again."},
                 new ButtonInfo { buttonText = "Slippery Hands", overlapText = "Slippery Surfaces", aliases = new[] { "Slippery Hands" }, enableMethod =() => SlidePatch.everythingSlippery = true, disableMethod =() => SlidePatch.everythingSlippery = false, toolTip = "Makes everything ice, as in extremely slippery."},
                 new ButtonInfo { buttonText = "Grippy Hands", overlapText = "No Slippery Surfaces", aliases = new[] { "Grippy Hands" }, enableMethod =() => SlidePatch.everythingGrippy = true, disableMethod =() => SlidePatch.everythingGrippy = false, toolTip = "Disables any slipperiness of any surfaces."},
-                new ButtonInfo { buttonText = "Slippery Surface Helper", aliases = new[] { "Slippery Wall Helper" }, enableMethod =() => SlidePatch.minimalSlip = true, disableMethod =() => SlidePatch.minimalSlip = false, toolTip = "Helps you stick to slippery walls more, but doesn't remove the slipperiness."},
                 new ButtonInfo { buttonText = "Remove Forest Colliders", enableMethod = Movement.RemoveForestColliders, disableMethod = Movement.RestoreForestColliders, toolTip = "Removes the colliders on the roof and the entrance to tutorial inside Forest."},
                 new ButtonInfo { buttonText = "Sticky Hands", method = Movement.StickyHands, disableMethod = Movement.DisableStickyHands, toolTip = "Makes your hands really sticky."},
                 new ButtonInfo { buttonText = "Underwater Vision", enableMethod = Movement.Enable_UnderwaterVision, method = Movement.Enable_UnderwaterVision, disableMethod = Movement.Disable_UnderwaterVision, toolTip = "Clears underwater fog" },
@@ -824,6 +820,9 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Eye Contact", enableMethod =() => TorsoPatch.VRRigLateUpdate += Movement.EyeContact, disableMethod =() => TorsoPatch.VRRigLateUpdate -= Movement.EyeContact, toolTip = "Makes you stare at anyone who is looking at you."},
                 new ButtonInfo { buttonText = "Weeping Rig", aliases = new[] { "Weeping Angel", "Weeping Angel Rig" }, method = Movement.WeepingRig, disableMethod = Movement.DisableWeepingRig, toolTip = "When someone looks at you for the set time, you enter ghostview while your rig covers its face. When they look away, you snap back to your rig." },
                 new ButtonInfo { buttonText = "Floating Rig", enableMethod = Movement.EnableFloatingRig, method = Movement.FloatingRig, disableMethod = Movement.DisableFloatingRig, toolTip = "Makes your rig float."},
+                new ButtonInfo { buttonText = "Stalker Rig", method = Movement.StalkerRig, disableMethod = Movement.StopStalkerRig, toolTip = "Go invisible when someone looks at you. Turn Stalker Rig off to reappear." },
+                new ButtonInfo { buttonText = "Invis on Touch", method = Movement.InvisOnTouch, disableMethod = Movement.StopInvisOnTouch, toolTip = "Go invisible when another player touches you. Toggle off to reappear." },
+                new ButtonInfo { buttonText = "Sinking Rig", enableMethod = Movement.StartSinkingRig, method = Movement.SinkingRig, disableMethod = Movement.StopSinkingRig, toolTip = "Slowly sink your rig into the ground. Toggle off to return to normal." },
 
                 new ButtonInfo { buttonText = "Bees", method = Movement.Bees, disableMethod = Movement.EnableRig, toolTip = "Makes your rig teleport to random players, imitating the bees ghost."},
                 new ButtonInfo { buttonText = "Bees <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Bees <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method =() =>{ if (rightGrab) {Movement.Bees(); } }, disableMethod = Movement.EnableRig, toolTip = "Makes your rig teleport to random players when holding <color=green>grip</color>, imitating the bees ghost."},
@@ -979,6 +978,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Visualize Map Triggers", method = Visuals.VisualizeMapTriggers, toolTip = "Visualizes the map loading and unloading triggers."},
 
                 new ButtonInfo { buttonText = "Name Tags", method = Visuals.NameTags, disableMethod = Visuals.DisableNameTags, toolTip = "Gives players name tags above their heads that show their nickname."},
+                new ButtonInfo { buttonText = "Player Color Codes", method = Visuals.PlayerColorCodes, disableMethod = Visuals.DisablePlayerColorCodes, toolTip = "Show color codes below chest names." },
                 new ButtonInfo { buttonText = "Velocity Name Tags", method = Visuals.VelocityTags, disableMethod = Visuals.DisableVelocityTags, toolTip = "Gives players name tags above their heads that show their velocity."},
                 new ButtonInfo { buttonText = "FPS Name Tags", method = Visuals.FPSTags, disableMethod = Visuals.DisableFPSTags, toolTip = "Gives players name tags above their heads that show their FPS."},
                 new ButtonInfo { buttonText = "ID Name Tags", method = Visuals.IDTags, disableMethod = Visuals.DisableIDTags, toolTip = "Gives players name tags above their heads that show their ID."},
@@ -987,6 +987,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Subscriber Name Tags", method = Visuals.SubscriberNameTags, disableMethod = Visuals.DisableSubscriberNameTags, toolTip = "Gives players name tags above their heads that show if they're subscribed to the fan club."},
                 new ButtonInfo { buttonText = "Creation Date Name Tags", method = Visuals.CreationDateTags, disableMethod = Visuals.DisableCreationDateTags, toolTip = "Gives players name tags above their heads that show their creation date."},
                 new ButtonInfo { buttonText = "Ping Name Tags", method = Visuals.PingTags, disableMethod = Visuals.DisablePingTags, toolTip = "Gives players name tags above their heads that show their ping."},
+                new ButtonInfo { buttonText = "Last Seen Name Tags", method = Visuals.LastSeenNameTags, disableMethod = Visuals.DisableLastSeenNameTags, toolTip = "Gives players name tags above their heads showing when you last saw them. Logs every player to PlayerDB.txt."},
                 new ButtonInfo { buttonText = "Turn Name Tags", method = Visuals.TurnTags, disableMethod = Visuals.DisableTurnTags, toolTip = "Gives players name tags above their heads that show their turn settings."},
                 new ButtonInfo { buttonText = "Tagged Name Tags", method = Visuals.TaggedTags, disableMethod = Visuals.DisableTaggedTags, toolTip = "Gives players name tags above their heads that show who tagged them."},
                 new ButtonInfo { buttonText = "Cosmetic Name Tags", method = Visuals.CosmeticTags, disableMethod = Visuals.DisableCosmeticTags, toolTip = "Gives players name tags above their heads that show what special cosmetics they have."},
@@ -1018,11 +1019,37 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Infection Tracers", method = Visuals.InfectionTracers, disableMethod =() => {Visuals.isLineRenderQueued = true;}, toolTip = "Puts tracers on your right hand. Shows untagged when tagged, vice versa."},
                 new ButtonInfo { buttonText = "Hunt Tracers", method = Visuals.HuntTracers, disableMethod =() => {Visuals.isLineRenderQueued = true;}, toolTip = "Puts tracers on your right hand. Shows your target and who is hunting you."},
                 new ButtonInfo { buttonText = "Automatic Tracers", method =() => Visuals.AutomaticESP(Visuals.InfectionTracers, Visuals.HuntTracers, Visuals.CasualTracers), disableMethod =() => {Visuals.isLineRenderQueued = true;}, toolTip = "Puts tracers on your right hand. Shows targets for the current gamemode."},
+
+                new ButtonInfo { buttonText = "Casual Player Arrows", method = Visuals.CasualPlayerArrows, disableMethod =() => {Visuals.isArrowRenderQueued = true;}, toolTip = "360° arrows around your view pointing to every player."},
+                new ButtonInfo { buttonText = "Infection Player Arrows", method = Visuals.InfectionPlayerArrows, disableMethod =() => {Visuals.isArrowRenderQueued = true;}, toolTip = "360° arrows pointing to tagged/untagged players depending on your state."},
+                new ButtonInfo { buttonText = "Hunt Player Arrows", method = Visuals.HuntPlayerArrows, disableMethod =() => {Visuals.isArrowRenderQueued = true;}, toolTip = "360° arrows pointing to your hunt target and who is hunting you."},
+                new ButtonInfo { buttonText = "Automatic Player Arrows", method = Visuals.AutomaticPlayerArrows, disableMethod =() => {Visuals.isArrowRenderQueued = true;}, toolTip = "360° arrows for the current gamemode."},
+                new ButtonInfo { buttonText = "Nearest Player Arrows", method = Visuals.NearestPlayerArrows, disableMethod =() => {Visuals.isArrowRenderQueued = true;}, toolTip = "360° arrow pointing to the nearest player."},
+
+                new ButtonInfo { buttonText = "Streamer Mode", enableMethod =() => StreamerMode.SetEnabled(true), disableMethod =() => StreamerMode.SetEnabled(false), toolTip = "Hides menu and related menu visuals from Stream and Desktop view."},
+                new ButtonInfo { buttonText = "Hide Pathfinder Laser", enableMethod =() => Movement.hidePathfinderLaser = true, disableMethod =() => Movement.hidePathfinderLaser = false, toolTip = "Hides the pathfinding laser line."},
                 new ButtonInfo { buttonText = "Nearest Tracer", method = Visuals.NearestTracer, disableMethod =() => {Visuals.isLineRenderQueued = true;}, toolTip = "Puts tracers on your right hand. Shows the nearest player."},
                 new ButtonInfo { buttonText = "Master Tracer", method = Visuals.MasterTracer, disableMethod =() => {Visuals.isLineRenderQueued = true;}, toolTip = "Puts a tracer on your right hand pointing at the current master client."},
                 new ButtonInfo { buttonText = "FOV Cone ESP", method = Visuals.FOVConeESP, disableMethod = Visuals.DisableFOVConeESP, toolTip = "Draws a red vision cone from each player showing whether you are inside their field of view." },
+                new ButtonInfo { buttonText = "Jump Prediction ESP", method = Visuals.JumpPredictionESP, disableMethod = Visuals.DisableJumpPredictionESP, toolTip = "Shows a red landing circle where moving players are going to land." },
+                new ButtonInfo { buttonText = "Halo ESP", method = Visuals.HaloESP, disableMethod = Visuals.DisableHaloESP, toolTip = "Gives every player a glowing rainbow halo above their head." },
+                new ButtonInfo { buttonText = "3D Corner ESP", method = Visuals.CornerESP, disableMethod = Visuals.DisableCornerESP, toolTip = "Frames players with 3D corner brackets matching their color code." },
+                new ButtonInfo { buttonText = "2D Corner ESP", method = Visuals.Corner2DESP, disableMethod = Visuals.DisableCorner2DESP, toolTip = "Frames players with 2D corner brackets matching their color code." },
+                new ButtonInfo { buttonText = "Heartbeat Sensor ESP", method = Visuals.HeartbeatSensorESP, disableMethod = Visuals.DisableHeartbeatSensorESP, toolTip = "Cardiac Sensor Deployed." },
+                new ButtonInfo { buttonText = "Upside Down Monkes", enableMethod = () => Visuals.upsideDownMonkes = true, disableMethod = Visuals.DisableUpsideDownMonkes, toolTip = "Flips every other monkey upside down client-side." },
+                new ButtonInfo { buttonText = "Spinning Monkeys", enableMethod = () => Visuals.spinningMonkeys = true, disableMethod = Visuals.DisableSpinningMonkeys, toolTip = "Spins every other monkey continuously client-side." },
+                new ButtonInfo { buttonText = "Short Monkeys", enableMethod = () => Visuals.shortMonkeys = true, disableMethod = Visuals.DisableShortMonkeys, toolTip = "Makes every other monkey short and wide client-side." },
+                new ButtonInfo { buttonText = "Tall Monkeys", enableMethod = () => Visuals.tallMonkeys = true, disableMethod = Visuals.DisableTallMonkeys, toolTip = "Stretches every other monkey tall client-side." },
+                new ButtonInfo { buttonText = "Small Monkeys", enableMethod = () => Visuals.smallMonkeys = true, disableMethod = Visuals.DisableSmallMonkeys, toolTip = "Shrinks every other monkey client-side." },
+                new ButtonInfo { buttonText = "Big Monkeys", enableMethod = () => Visuals.bigMonkeys = true, disableMethod = Visuals.DisableBigMonkeys, toolTip = "Enlarges every other monkey client-side." },
+                new ButtonInfo { buttonText = "Flat Monkeys", enableMethod = () => Visuals.flatMonkeys = true, disableMethod = Visuals.DisableFlatMonkeys, toolTip = "Flattens every other monkey like a pancake client-side." },
+                new ButtonInfo { buttonText = "Big Head Monkeys", enableMethod = () => Visuals.bigHeadMonkeys = true, disableMethod = Visuals.DisableBigHeadMonkeys, toolTip = "Makes every other monkey's head huge client-side." },
+                new ButtonInfo { buttonText = "Big Hands Monkeys", enableMethod = () => Visuals.bigHandsMonkeys = true, disableMethod = Visuals.DisableBigHandsMonkeys, toolTip = "Makes every other monkey's hands huge client-side." },
+                new ButtonInfo { buttonText = "2D Monkeys", enableMethod = () => Visuals.twoDMonkeys = true, disableMethod = Visuals.Disable2DMonkeys, toolTip = "Flattens every other monkey into 2D client-side." },
+                new ButtonInfo { buttonText = "Cosmetics Only Monkeys", enableMethod = () => Visuals.cosmeticsOnlyMonkeys = true, disableMethod = Visuals.DisableCosmeticsOnlyMonkeys, toolTip = "Hides every other monkey's body so only their cosmetics show client-side." },
 
                 new ButtonInfo { buttonText = "Casual Box ESP", method = Visuals.CasualBoxESP, disableMethod = Visuals.DisableBoxESP, toolTip = "Puts boxes over players. Shows everyone."},
+                new ButtonInfo { buttonText = "Last Joined Box ESP", aliases = new[] { "Last Joined ESP" }, method = Visuals.LastJoinedBoxESP, disableMethod = Visuals.DisableLastJoinedBoxESP, toolTip = "Box the latest arrival in their color." },
                 new ButtonInfo { buttonText = "Infection Box ESP", method = Visuals.InfectionBoxESP, disableMethod = Visuals.DisableBoxESP, toolTip = "Puts boxes over players. Shows untagged when tagged, vice versa."},
                 new ButtonInfo { buttonText = "Hunt Box ESP", method = Visuals.HuntBoxESP, disableMethod = Visuals.DisableBoxESP, toolTip = "Puts boxes over players. Shows your target and who is hunting you."},
                 new ButtonInfo { buttonText = "Automatic Box ESP", method =() => Visuals.AutomaticESP(Visuals.InfectionBoxESP, Visuals.HuntBoxESP, Visuals.CasualBoxESP), disableMethod = Visuals.DisableBoxESP, toolTip = "Puts boxes over players. Shows targets for the current gamemode."},
@@ -1055,6 +1082,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Chams", method = Visuals.Chams, disableMethod = Visuals.DisableShaderChams, toolTip = "Lets you see players through walls."},
 
                 new ButtonInfo { buttonText = "Casual Chams", method = Visuals.CasualChams, disableMethod = Visuals.DisableChams, toolTip = "Lets you see players fur through walls. Shows everyone."},
+                new ButtonInfo { buttonText = "Last Joined Chams", aliases = new[] { "Last Joined ESP" }, method = Visuals.LastJoinedChams, disableMethod = Visuals.DisableLastJoinedChams, toolTip = "Highlight the latest arrival in their color." },
                 new ButtonInfo { buttonText = "Infection Chams", method = Visuals.InfectionChams, disableMethod = Visuals.DisableChams, toolTip = "Lets you see players fur through walls. Shows untagged when tagged, vice versa."},
                 new ButtonInfo { buttonText = "Hunt Chams", method = Visuals.HuntChams, disableMethod = Visuals.DisableChams, toolTip = "Lets you see players fur through walls. Shows your target and who is hunting you."},
                 new ButtonInfo { buttonText = "Automatic Chams", method =() => Visuals.AutomaticESP(Visuals.InfectionChams, Visuals.HuntChams, Visuals.CasualChams), disableMethod = Visuals.DisableChams, toolTip = "Lets you see players fur through walls. Shows targets for the current gamemode."},
@@ -1063,6 +1091,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Hunt Outline ESP", method = Visuals.HuntOutlineESP, disableMethod = Visuals.DisableOutlineESP, toolTip = "Renders a glowing outline around your hunt target and hunter through walls." },
                 new ButtonInfo { buttonText = "Automatic Outline ESP", method =() => Visuals.AutomaticESP(Visuals.InfectionOutlineESP, Visuals.HuntOutlineESP, Visuals.OutlineESP), disableMethod = Visuals.DisableOutlineESP, toolTip = "Renders a glowing outline around targets for the current gamemode." },
                 new ButtonInfo { buttonText = "Monke Mirror", aliases = new[] { "Mirror", "Self Mirror", "Rig Mirror", "Avatar Mirror" }, enableMethod =() => Visuals.Enable_MonkeMirror(), disableMethod =() => Visuals.Disable_MonkeMirror(), toolTip = "Spawns a floating mirror in front of you reflecting your player model." },
+                new ButtonInfo { buttonText = "Outline Info ESP", aliases = new[] { "PlayerInfo ESP", "Player Info ESP", "Gaze Card" }, method = Visuals.OutlineInfoESP.Tick, disableMethod = Visuals.OutlineInfoESP.Disable, toolTip = "Outline players through scenery and show IDs, names, platforms and cosmetic tags. Look at a player to enlarge their label." },
                 new ButtonInfo { buttonText = "Miniprofile ESP", overlapText = "Miniprofile", aliases = new[] { "Sidebar Card ESP", "Player Card ESP", "Rig Card ESP", "Monke Card ESP", "Sidebar ESP", "Mini Profile ESP" }, method = Visuals.MiniprofileESP, disableMethod = Visuals.DisableMiniprofileESP, toolTip = "Displays an info card to the side of every monkey showing their cosmetics, platform, ping, and status." },
                 new ButtonInfo { buttonText = "Past Steps", overlapText = "Past Steps", aliases = new[] { "Past Steps ESP", "Steps ESP", "Movement Trail ESP", "Step Trail", "Steps Heatmap", "Hand Steps", "Handprint Trail" }, enableMethod = Visuals.EnablePastStepsESP, method = Visuals.PastStepsESP, disableMethod = Visuals.DisablePastStepsESP, toolTip = "Spawns color-coded handprints showing players' past 3 seconds of movement." },
                 new ButtonInfo { buttonText = "Star of David ESP", aliases = new[] { "Star ESP", "Magen David ESP", "Jewish ESP", "Israel ESP" }, method = Visuals.StarOfDavidESP, disableMethod = Visuals.DisableStarOfDavidESP, toolTip = "Places a glowing blue Star of David directly above monkeys visible through walls." },
@@ -1097,10 +1126,14 @@ namespace iiMenu.Menu
 
             new[] { // Fun Mods [12]
                 new ButtonInfo { buttonText = "Exit Fun Mods", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page."},
+                new ButtonInfo { buttonText = "Random Mods", enableMethod = Fun.StartRandomMods, disableMethod = Fun.StopRandomMods, toolTip = "Toggle ten random reversible local effects." },
 
                 new ButtonInfo { buttonText = "Custom Maps", method =() => CurrentCategoryName = "Custom Maps", isTogglable = false, toolTip = "Opens the custom maps tab."},
 
                 new ButtonInfo { buttonText = "Upside Down Head", method = Fun.UpsideDownHead, disableMethod = Fun.FixHead, toolTip = "Flips your head upside down on the Z axis."},
+                new ButtonInfo { buttonText = "Upside Down Head Gun [CS]", method = Fun.UpsideDownHeadGun, disableMethod = Fun.DisableUpsideDownHeadGun, toolTip = "Flips the shot player's head upside down client-side."},
+                new ButtonInfo { buttonText = "Spinning Head Gun [CS]", method = Fun.SpinningHeadGun, disableMethod = Fun.DisableSpinningHeadGun, toolTip = "Spins the shot player's head client-side."},
+                new ButtonInfo { buttonText = "Face In Wall Gun", method = Fun.FaceInWallGun, disableMethod = Fun.DisableFaceInWallGun, toolTip = "While aiming at a wall, your rig clips inside it and only your face pops through the surface for others to see."},
                 new ButtonInfo { buttonText = "Blinking Monkes", method = Fun.BlinkingMonkes, disableMethod = Fun.DisableBlinkingMonkes, toolTip = "Makes all players in the lobby blink naturally." },
                 new ButtonInfo { buttonText = "Backwards Head", method = Fun.BackwardsHead, disableMethod = Fun.FixHead, toolTip = "Rotates your head 180 degrees on the Y axis."},
                 new ButtonInfo { buttonText = "Sideways Head", method = Fun.SidewaysHead, disableMethod = Fun.FixHead, toolTip = "Rotates your head 90 degrees on the Y axis."},
@@ -1174,6 +1207,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Echo Microphone", method =() => Fun.EchoMicrophone(true), disableMethod =() => Fun.EchoMicrophone(false), toolTip = "Makes your microphone echo."},
                 new ButtonInfo { buttonText = "Glitchy Microphone", method =() => Fun.GlitchyMicrophone(true), disableMethod =() => Fun.GlitchyMicrophone(false), toolTip = "Makes your microphone glitchy."},
                 new ButtonInfo { buttonText = "Laggy Microphone", method =() => Fun.LaggyMicrophone(true), disableMethod =() => Fun.LaggyMicrophone(false), toolTip = "Makes your microphone laggy."},
+                new ButtonInfo { buttonText = "Clear Microphone", method =() => Fun.ClearMicrophone(true), disableMethod =() => Fun.ClearMicrophone(false), toolTip = "Cleans up your microphone: reduces background noise and makes your voice clearer and louder."},
 
                 new ButtonInfo { buttonText = "Mute Microphone", method =() => Fun.MuteMicrophone(true), disableMethod =() => Fun.MuteMicrophone(false), toolTip = "Disables your microphone."},
 
@@ -1187,11 +1221,8 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Microphone Feedback", method =() => Fun.SetDebugEchoMode(true), disableMethod =() => Fun.SetDebugEchoMode(false), toolTip = "Plays sound coming through your microphone back to your speakers."},
                 new ButtonInfo { buttonText = "Copy Voice Gun", method = Fun.CopyVoiceGun, disableMethod = Fun.DisableCopyVoice, toolTip = "Copies the voice of whoever your hand desires."},
                 new ButtonInfo { buttonText = "Debug Microphone", method = Fun.DebugMicrophone, disableMethod = Fun.DisableDebugMicrophone, toolTip = "Lets you hear your own spoofed voice locally."},
-                new ButtonInfo { buttonText = "Voice Hijack", method = Fun.VoiceHijack, disableMethod = Fun.DisableTalkThrough, toolTip = "Automatically hijacks the newest joiner's voice slot with your mic the moment they join, silencing their own mic."},
                 new ButtonInfo { buttonText = "Hear Self", method = Fun.HearSelf, disableMethod = Fun.Disable_HearSelf, toolTip = "Hear your own voice coming from the hijacked rig."},
                 new ButtonInfo { buttonText = "Self Mute", method = Fun.SelfMute, disableMethod = Fun.Disable_SelfMute, toolTip = "Mutes your own voice audio locally."},
-                new ButtonInfo { buttonText = "Keep Target", enableMethod =() => Fun.talkThroughKeepTarget = true, disableMethod =() => Fun.talkThroughKeepTarget = false, toolTip = "Locks the current hijack target so Voice Hijack ignores new joiners."},
-                new ButtonInfo { buttonText = "Talk to Specific Player", enableMethod = Fun.Enable_TalkToPlayer, method = Fun.TalkToPlayerUpdate, disableMethod = Fun.Disable_TalkToPlayer, toolTip = "Shoot a player to only hear them, muting everyone else."},
 
 
                 new ButtonInfo { buttonText = "Narrate Text", method =() => PromptText("What would you like to be narrated?", () => SpeakText(keyboardInput), null, "Done", "Cancel"), isTogglable = false, toolTip = "Narrates the text of your desire."},
@@ -1480,8 +1511,6 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Blaster Fling Away Gun", overlapText = "Blaster Push Gun", aliases = new[] { "Blaster Fling Towards Gun" }, method = Overpowered.BlasterFlingAwayGun, toolTip = "Uses the blasters to fling whoever your hand desires away from you."},
                 new ButtonInfo { buttonText = "Blaster Fling Away All", overlapText = "Blaster Push All", aliases = new[] { "Blaster Fling Towards All" }, method = Overpowered.BlasterFlingAwayAll, disableMethod =() => SerializePatch.OverrideSerialization = null, toolTip = "Uses the blasters to fling everyone in the room away from you."},
 
-                new ButtonInfo { buttonText = "Blaster Kick Gun", method = Overpowered.BlasterKickGun, toolTip = "Kicks whoever your hand desires using the blasters." },
-                new ButtonInfo { buttonText = "Blaster Kick All <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Blaster Kick All <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", method = Overpowered.BlasterKickAll, disableMethod =() => SerializePatch.OverrideSerialization = null, toolTip = "Kicks everyone in the room when holding <color=green>trigger</color> using the blasters." },
 
                 new ButtonInfo { buttonText = "Blaster Crash Gun", method = Overpowered.BlasterCrashGun, toolTip = "Crashes whoever your hand desires using the blasters." },
                 new ButtonInfo { buttonText = "Blaster Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Blaster Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", method = Overpowered.BlasterCrashAll, disableMethod =() => SerializePatch.OverrideSerialization = null, toolTip = "Crashes everyone in the room when holding <color=green>trigger</color> using the blasters." },
@@ -1843,6 +1872,9 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
 
                 new ButtonInfo { buttonText = "Soundboard", method =() => Sound.LoadSoundboard(), isTogglable = false, toolTip = "A working, customizable soundboard that lets you play audios through your microphone."},
 
+                new ButtonInfo { buttonText = "Realistic Proximity Chat", enableMethod =() => ProximityVoice.Enabled = true, disableMethod =() => ProximityVoice.Enabled = false, toolTip = "Fades other players' voices out the farther away they are."},
+                new ButtonInfo { buttonText = "Proximity Chat Radius", overlapText = "Proximity Chat Radius <color=grey>[</color><color=green>25m</color><color=grey>]</color>", method =() => ProximityVoice.ChangeRadius(true), enableMethod =() => ProximityVoice.ChangeRadius(true), disableMethod =() => ProximityVoice.ChangeRadius(false), incremental = true, isTogglable = false, toolTip = "How far away players can be before Realistic Proximity Chat mutes them (5-100m)."},
+
                 new ButtonInfo { buttonText = "Bass Sound Spam <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Bass Sound Spam <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method =() => Sound.SoundSpam(68), toolTip = "Plays the loud drum sound when holding <color=green>grip</color>." },
                 new ButtonInfo { buttonText = "Metal Sound Spam <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Metal Sound Spam <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method =() => Sound.SoundSpam(18), toolTip = "Plays the metal sound when holding <color=green>grip</color>." },
                 new ButtonInfo { buttonText = "Wolf Sound Spam <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Wolf Sound Spam <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method =() => Sound.SoundSpam(195), toolTip = "Plays the wolf howl when holding <color=green>grip</color>." },
@@ -2033,8 +2065,6 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Spaz Grey Screen Gun", method = Overpowered.SpazGreyZoneGun, toolTip = "Makes whoever your hand desires' screen flash grey." },
                 new ButtonInfo { buttonText = "Spaz Grey Screen All", method = Overpowered.SpazGreyZone, disableMethod =() => Overpowered.ActivateGreyZone(false), toolTip = "Makes everyone's screen flash grey." },
 
-                new ButtonInfo { buttonText = "Spaz Prop Hunt", method = Overpowered.SpazPropHunt, toolTip = "Repeatedly starts and ends the prop hunt gamemode."},
-                new ButtonInfo { buttonText = "Spaz Prop Hunt Objects", method = Overpowered.SpazPropHuntObjects, toolTip = "Repeatedly randomizes everyone's selected object in the prop hunt gamemode."},
 
                 new ButtonInfo { buttonText = "Max Currency Self", method =() => Fun.SetCurrencySelf(int.MaxValue), isTogglable = false, toolTip = "Gives you the maximum amount of currency in the ghost reactor (2 billion)."},
                 new ButtonInfo { buttonText = "Max Currency Gun", method =() => Fun.SetCurrencyGun(int.MaxValue), toolTip = "Gives whoever your hand desires the maximum amount of currency in the ghost reactor (2 billion)."},
@@ -2054,20 +2084,12 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "End Shift", method = Fun.EndShift, isTogglable = false, toolTip = "Ends the current ghost reactor shift."},
                 new ButtonInfo { buttonText = "Set Quota", method = Fun.SetQuota, toolTip = "Meets the quota for you."},
 
-                new ButtonInfo { buttonText = "Virtual Stump Kick Gun", method = Overpowered.VirtualStumpKickGun, toolTip = "Kicks whoever your hand desires in the virtual stump."},
-                new ButtonInfo { buttonText = "Virtual Stump Kick All", method = Overpowered.VirtualStumpKickAll, toolTip = "Kicks everyone in the virtual stump."},
 
-                new ButtonInfo { buttonText = "Virtual Stump Crash Gun", method = Overpowered.VirtualStumpCrashGun, toolTip = "Crashes whoever your hand desires in the virtual stump."},
-                new ButtonInfo { buttonText = "Virtual Stump Crash All", method = Overpowered.VirtualStumpCrashAll, toolTip = "Crashes everyone in the virtual stump."},
                 
                 new ButtonInfo { buttonText = "Ghost Reactor Freeze Gun", method = Fun.GhostReactorFreezeGun, toolTip = "Freezes whoever your hand desires in the ghost reactor."},
                 new ButtonInfo { buttonText = "Ghost Reactor Freeze All", method = Fun.GhostReactorFreezeAll, toolTip = "Freezes everyone in the ghost reactor."},
 
-                new ButtonInfo { buttonText = "Ghost Reactor Crash Gun", method = Overpowered.GhostReactorCrashGun, toolTip = "Crashes whoever your hand desires in the ghost reactor."},
-                new ButtonInfo { buttonText = "Ghost Reactor Crash All", method = Overpowered.GhostReactorCrashAll, toolTip = "Crashes everyone in the ghost reactor."},
 
-                new ButtonInfo { buttonText = "Super Infection Crash Gun", method = Overpowered.SuperInfectionCrashGun, toolTip = "Crashes whoever your hand desires in the Super Infection gamemode."},
-                new ButtonInfo { buttonText = "Super Infection Crash All", method = Overpowered.SuperInfectionCrashAll, toolTip = "Crashes everyone in the Super Infection gamemode."},
 
                 new ButtonInfo { buttonText = "Super Infection Break Audio Gun", method = Overpowered.SuperInfectionBreakAudioGun, toolTip = "Breaks the audio of whoever your hand desires in the Super Infection gamemode."},
                 new ButtonInfo { buttonText = "Super Infection Break Audio All", method = Overpowered.SuperInfectionBreakAudioAll, toolTip = "Breaks the audio of everyone in the Super Infection gamemode."},
@@ -2096,8 +2118,6 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
 
                 new ButtonInfo { buttonText = "Shotgun <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Shotgun <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Fun.Shotgun, toolTip = "Spawns you a shotgun when you press <color=green>grip</color>."},
 
-                new ButtonInfo { buttonText = "Block Crash Gun", overlapText = "Building Block Crash Gun", method = Overpowered.BlockCrashGun, toolTip = "Crashes whoever your hand desires if they are inside of the block map."},
-                new ButtonInfo { buttonText = "Block Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Building Block Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", method = Overpowered.BlockCrashAll, toolTip = "Crashes everybody inside of the block map."},
 
 
                 new ButtonInfo { buttonText = "Block Draw Gun", overlapText = "Building Block Draw Gun", method = Fun.AtticDrawGun, toolTip = "Draw wherever your hand desires."},
@@ -2194,14 +2214,17 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             new[] { // Overpowered Mods [17]
                 new ButtonInfo { buttonText = "Exit Overpowered Mods", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page."},
 
+                new ButtonInfo { buttonText = "Crash On Join", enableMethod = Overpowered.Enable_CrashOnJoin, disableMethod = Overpowered.Disable_CrashOnJoin, toolTip = "Crashes players when they join your room. Requires host/authority in a zone map."},
+                new ButtonInfo { buttonText = "Monke Blocks Crash Gun", method = Overpowered.MonkeBlocksCrashGun, toolTip = "Crashes whoever your hand desires via the builder table validation bypass. Requires master client in Monke Blocks."},
+                new ButtonInfo { buttonText = "Monke Blocks Crash All", isTogglable = false, method = Overpowered.MonkeBlocksCrashAll, toolTip = "Crashes everyone in the room via the builder table validation bypass. Requires master client in Monke Blocks."},
+
                 //new ButtonInfo { buttonText = "Ride Lucy", method = Overpowered.RideLucy, toolTip = "Ride on Lucy's head" },
 
                 //new ButtonInfo { buttonText = "Lucy Physics", enableMethod = Overpowered.Enable_LucyPhysics, method = Overpowered.LucyPhysToggle, disableMethod = Overpowered.Disable_LucyPhysics, toolTip = "Gives Lucy Physics" },
                 //new ButtonInfo { buttonText = "Bouncy Lucy", method = Overpowered.BouncyLucy, isTogglable = false, toolTip = "Makes Lucy Bouncy" },
                 //new ButtonInfo { buttonText = "Lucy Follow Me", method = Overpowered.LucyFollowMe, isTogglable = false, toolTip = "Makes Lucy follow you" },
 
-                new ButtonInfo { buttonText = "Snowball Overload <color=grey>[</color><color=green>UD</color><color=grey>]</color>", aliases = new[] { "effect overload" }, enableMethod =() => Overpowered.NotifyState("SNOWBALL SPAM", true), method = Overpowered.EffectOverload, disableMethod =() => { Overpowered.SnowballSpamOff(); Overpowered.NotifyState("SNOWBALL SPAM", false); }, toolTip = "funny snowball spam, very fast and undetected." },
-                new ButtonInfo { buttonText = "Mothership Anti-Ban <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Mothership Anti-Ban <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", enableMethod =() => { MothershipPatches.enabled = true; StealthPatches.enabled = true; Overpowered.NotifyState("MOTHERSHIP", true); }, method =() => { }, disableMethod =() => { MothershipPatches.enabled = false; StealthPatches.enabled = false; Overpowered.NotifyState("MOTHERSHIP", false); }, toolTip = "Blocks telemetry from Mothership so you don't get flagged" },
+
 
                 new ButtonInfo { buttonText = "Always Guardian", method = Overpowered.AlwaysGuardian, disableMethod = Movement.EnableRig, toolTip = "Makes you always the guardian."},
                 
@@ -2225,7 +2248,6 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
 
                 new ButtonInfo { buttonText = "Bring Away All Gun", method = Overpowered.BringAwayAllGun, toolTip = "Brings everyone in the room towards wherever your hand desires."},
 
-                new ButtonInfo { buttonText = "Guardian Anti Stump", method = Overpowered.AntiStump, toolTip = "Anyone who gets too close to the stump entrance will be launched away."},
 
                 new ButtonInfo { buttonText = "Guardian Orbit All <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Guardian Orbit All <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", method = Overpowered.OrbitAll, toolTip = "Orbits everyone in the room around you."},
 
@@ -2244,26 +2266,16 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Physical Freeze Gun", overlapText = "Guardian Freeze Gun", method = Overpowered.PhysicalFreezeGun, toolTip = "Freezes whoever your hand desires." },
                 new ButtonInfo { buttonText = "Physical Freeze All <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Guardian Freeze All <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", method = Overpowered.PhysicalFreezeAll, toolTip = "Freezes everyone in the room when holding <color=green>trigger</color>." },
 
-                new ButtonInfo { buttonText = "Guardian Kick Gun", method = Overpowered.GuardianKickGun, toolTip = "Kicks whoever your hand desires." },
-                new ButtonInfo { buttonText = "Guardian Kick All <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Guardian Kick All <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", method = Overpowered.GuardianKickAll, toolTip = "Kicks everyone in the room when holding <color=green>trigger</color>." },
 
-                new ButtonInfo { buttonText = "Guardian Crash Gun", method = Overpowered.GuardianCrashGun, toolTip = "Crashes whoever your hand desires." },
-                new ButtonInfo { buttonText = "Guardian Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Guardian Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", method = Overpowered.GuardianCrashAll, toolTip = "Crashes everyone in the room when holding <color=green>trigger</color>." },
 
                 new ButtonInfo { buttonText = "Lag Master Client", method = Overpowered.LagMasterClient, toolTip = "Lags the master client." },
-                new ButtonInfo { buttonText = "Lag Master Client Gun", method = Overpowered.LagMasterClientGun, toolTip = "Lags whoever your hand desires, if they are master client. Credits to EyeCantSee for this stupid idea." },
 
                 new ButtonInfo { buttonText = "Kick Master Client", enableMethod = () => Overpowered.kickCoroutine = CoroutineManager.instance.StartCoroutine(Overpowered.KickMasterClient()), method =() => { if (Overpowered.kickCoroutine == null) Toggle("Kick Master Client"); }, disableMethod =() => { SerializePatch.OverrideSerialization = null; Overpowered.kickCoroutine = null; }, toolTip = "Kicks the master client from the room." },
                 new ButtonInfo { buttonText = "Kick Gun", method = Overpowered.KickGun, disableMethod =() => { SerializePatch.OverrideSerialization = null; Overpowered.kickCoroutine = null; }, toolTip = "Kick whoever your hand desires, if they are master client. Credits to Rexon for making such a stupid mod." },
                 new ButtonInfo { buttonText = "Kick All", enableMethod = () => Overpowered.kickCoroutine = CoroutineManager.instance.StartCoroutine(Overpowered.KickAll()), method =() => { if (Overpowered.kickCoroutine == null) Toggle("Kick All"); }, disableMethod =() => { SerializePatch.OverrideSerialization = null; Overpowered.kickCoroutine = null; }, toolTip = "Kicks everyone above you from the room." },
 
-                new ButtonInfo { buttonText = "Cache Kick Gun", method = Overpowered.CacheKickGun, disableMethod =() => Overpowered.OptimizeEvents = false, toolTip = "Kicks everyone in the room by filling up the room cache." },
-                new ButtonInfo { buttonText = "Cache Kick All", enableMethod = Overpowered.EnableCacheKickAll, method = Overpowered.CacheKickAll, disableMethod =() => Overpowered.OptimizeEvents = false, toolTip = "Kicks everyone in the room by filling up the room cache." },
 
-                new ButtonInfo { buttonText = "Delay Ban Gun", method = Overpowered.DelayBanGun, disableMethod =() => SerializePatch.OverrideSerialization = null, toolTip = "Delay bans whoever your hand desires."},
-                new ButtonInfo { buttonText = "Delay Ban All", enableMethod = Overpowered.DelayBanAll, disableMethod =() => SerializePatch.OverrideSerialization = null, toolTip = "Delay bans everyone in the room."},
 
-                new ButtonInfo { buttonText = "Force Grab", method = Overpowered.ForceGrab, toolTip = "Attempts to grab the hand of anyone who presses their grips." },
                 new ButtonInfo { buttonText = "Fling on Grab", method = Overpowered.FlingOnGrab, toolTip = "Flings the player when they grab you." },
                 new ButtonInfo { buttonText = "Kick on Grab", method =() => Overpowered.TowardsPositionOnGrab(new Vector3(-71.33718f, 101.4977f, -93.09029f)), toolTip = "Kicks the player when they grab you." },
                 new ButtonInfo { buttonText = "Crash on Grab", method =() => Overpowered.DirectionOnGrab(Vector3.one), toolTip = "Crashes the player when they grab you." },
@@ -2298,8 +2310,6 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Barrel Crash Gun", enableMethod =() => Fun.CheckOwnedThrowable(Overpowered.BarrelIndex), method = Overpowered.BarrelCrashGun, toolTip = "Crashes whoever your hand desires using the barrels."},
                 new ButtonInfo { buttonText = "Barrel Crash All", enableMethod =() => Fun.CheckOwnedThrowable(Overpowered.BarrelIndex), method = Overpowered.BarrelCrashAll, disableMethod =() => SerializePatch.OverrideSerialization = null, toolTip = "Crashes everyone in the room using the barrels."},
 
-                new ButtonInfo { buttonText = "Barrel City Kick Gun", method = Overpowered.CityKickGun, toolTip = "Flings whoever your hand desires using the barrels into the clouds map to kick them."},
-                new ButtonInfo { buttonText = "Barrel City Kick All", method = Overpowered.CityKickAll, toolTip = "Flings everyone in the room using the barrels into the clouds map to kick them."},
 
                 new ButtonInfo { buttonText = "Lock Room", method =() => Overpowered.SetRoomStatus(false), isTogglable = false, toolTip = "Locks the room so no one else can join."},
                 new ButtonInfo { buttonText = "Unlock Room", method =() => Overpowered.SetRoomStatus(true), isTogglable = false, toolTip = "Unlocks the room so anyone can join."},
@@ -2350,43 +2360,43 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             new[] { // Menu Presets [20]
                 new ButtonInfo { buttonText = "Exit Menu Presets", method =() => CurrentCategoryName = "Menu Settings", isTogglable = false, toolTip = "Returns to the settings for the menu."},
 
-                new ButtonInfo { buttonText = "Legitimate Preset", method = Presets.LegitimatePreset, isTogglable = false, toolTip = "Enables a bunch of mods that make it impossible to mod check you."},
-                new ButtonInfo { buttonText = "Goldentrophy Preset", method = Presets.GoldentrophyPreset, isTogglable = false, toolTip = "Enables the mods that \"goldentrophy\" uses."},
-                new ButtonInfo { buttonText = "Performance Preset", method = Presets.PerformancePreset, isTogglable = false, toolTip = "Enables some mods that attempt to maximize your FPS as much as possible."},
-                new ButtonInfo { buttonText = "Safety Preset", method = Presets.SafetyPreset, isTogglable = false, toolTip = "Enables some mods that attempt to keep you as safe as possible."},
-                new ButtonInfo { buttonText = "Ghost Preset", method = Presets.GhostPreset, isTogglable = false, toolTip = "Enables a bunch of mods that are commonly used for ghost trolling."},
+                new ButtonInfo { buttonText = "Legitimate Preset", method = Settings.LegitimatePreset, isTogglable = false, toolTip = "Enables a bunch of mods that make it impossible to mod check you."},
+                new ButtonInfo { buttonText = "Goldentrophy Preset", method = Settings.GoldentrophyPreset, isTogglable = false, toolTip = "Enables the mods that \"goldentrophy\" uses."},
+                new ButtonInfo { buttonText = "Performance Preset", method = Settings.PerformancePreset, isTogglable = false, toolTip = "Enables some mods that attempt to maximize your FPS as much as possible."},
+                new ButtonInfo { buttonText = "Safety Preset", method = Settings.SafetyPreset, isTogglable = false, toolTip = "Enables some mods that attempt to keep you as safe as possible."},
+                new ButtonInfo { buttonText = "Ghost Preset", method = Settings.GhostPreset, isTogglable = false, toolTip = "Enables a bunch of mods that are commonly used for ghost trolling."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 1", method =() => Presets.SaveCustomPreset(1), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 1", method =() => Presets.LoadCustomPreset(1), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 1", method =() => Settings.SaveCustomPreset(1), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 1", method =() => Settings.LoadCustomPreset(1), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 2", method =() => Presets.SaveCustomPreset(2), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 2", method =() => Presets.LoadCustomPreset(2), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 2", method =() => Settings.SaveCustomPreset(2), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 2", method =() => Settings.LoadCustomPreset(2), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 3", method =() => Presets.SaveCustomPreset(3), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 3", method =() => Presets.LoadCustomPreset(3), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 3", method =() => Settings.SaveCustomPreset(3), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 3", method =() => Settings.LoadCustomPreset(3), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 4", method =() => Presets.SaveCustomPreset(4), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 4", method =() => Presets.LoadCustomPreset(4), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 4", method =() => Settings.SaveCustomPreset(4), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 4", method =() => Settings.LoadCustomPreset(4), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 5", method =() => Presets.SaveCustomPreset(5), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 5", method =() => Presets.LoadCustomPreset(5), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 5", method =() => Settings.SaveCustomPreset(5), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 5", method =() => Settings.LoadCustomPreset(5), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 6", method =() => Presets.SaveCustomPreset(6), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 6", method =() => Presets.LoadCustomPreset(6), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 6", method =() => Settings.SaveCustomPreset(6), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 6", method =() => Settings.LoadCustomPreset(6), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 7", method =() => Presets.SaveCustomPreset(7), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 7", method =() => Presets.LoadCustomPreset(7), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 7", method =() => Settings.SaveCustomPreset(7), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 7", method =() => Settings.LoadCustomPreset(7), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 8", method =() => Presets.SaveCustomPreset(8), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 8", method =() => Presets.LoadCustomPreset(8), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 8", method =() => Settings.SaveCustomPreset(8), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 8", method =() => Settings.LoadCustomPreset(8), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 9", method =() => Presets.SaveCustomPreset(9), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 9", method =() => Presets.LoadCustomPreset(9), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 9", method =() => Settings.SaveCustomPreset(9), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 9", method =() => Settings.LoadCustomPreset(9), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 10", method =() => Presets.SaveCustomPreset(10), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 10", method =() => Presets.LoadCustomPreset(10), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 10", method =() => Settings.SaveCustomPreset(10), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 10", method =() => Settings.LoadCustomPreset(10), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Quick Start Mods", method = Presets.SimplePreset, isTogglable = false, toolTip = "Enables some mods that attempt to improve your experience using the menu."},
+                new ButtonInfo { buttonText = "Quick Start Mods", method = Settings.SimplePreset, isTogglable = false, toolTip = "Enables some mods that attempt to improve your experience using the menu."},
             },
 
             new[] { // Advantage Settings [21]
@@ -2420,7 +2430,9 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Hidden Labels", overlapText = "Streamer Mode Labels", toolTip = "Makes label mods only render on VR."},
                 new ButtonInfo { buttonText = "Thin Tracers", toolTip = "Makes the tracers thinner."},
                 new ButtonInfo { buttonText = "Smooth Lines", enableMethod =() => smoothLines = true, disableMethod =() => smoothLines = false, toolTip = "Makes every line generated by the menu have smooth ends."},
-                new ButtonInfo { buttonText = "Show Cosmetics", overlapText = "Show Cosmetics on Chams", toolTip = "If enabled, the cosmetics will also show through walls."}
+                new ButtonInfo { buttonText = "Show Cosmetics", overlapText = "Show Cosmetics on Chams", toolTip = "If enabled, the cosmetics will also show through walls."},
+                new ButtonInfo { buttonText = "Ghostview Style", overlapText = "Ghostview Style <color=grey>[</color><color=green>Classic</color><color=grey>]</color>", method =() => CycleGhostviewStyle(true), enableMethod =() => CycleGhostviewStyle(true), disableMethod =() => CycleGhostviewStyle(false), incremental = true, isTogglable = false, toolTip = "Changes Ghostview style between Classic, Wireframe, and Translucent Fur." },
+                new ButtonInfo { buttonText = "Ghostview Color", overlapText = "Ghostview Color <color=grey>[</color><color=green>Menu Theme</color><color=grey>]</color>", method = CycleGhostviewColor, enableMethod = CycleGhostviewColor, disableMethod = CycleGhostviewColor, incremental = true, isTogglable = false, toolTip = "Switches Ghostview color between your Menu Theme and your Rig Color." }
             },
 
             new[] { // Enabled Mods [24]
@@ -2489,7 +2501,8 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             new[] { // Soundboard Settings [30]
                 new ButtonInfo { buttonText = "Exit Soundboard Settings", method =() => { if (Sound.soundboardSettingsReturnCategory == "Soundboard") Sound.LoadSoundboard(); else CurrentCategoryName = "Settings"; }, isTogglable = false, toolTip = "Returns you back to the previous menu."},
 
-                new ButtonInfo { buttonText = "Soundboard Local Volume", overlapText = "Soundboard Local Volume <color=grey>[</color><color=green>100%</color><color=grey>]</color>", method =() => Sound.ChangeLocalVolume(), enableMethod =() => Sound.ChangeLocalVolume(), disableMethod =() => Sound.ChangeLocalVolume(false), incremental = true, isTogglable = false, toolTip = "How loud the soundboard is to your ears (local preview). 0-200%."},
+                new ButtonInfo { buttonText = "Soundboard Output", overlapText = "Soundboard Output <color=grey>[</color><color=green>Rig</color><color=grey>]</color>", method =() => Sound.ChangeSoundboardOutput(), enableMethod =() => Sound.ChangeSoundboardOutput(), disableMethod =() => Sound.ChangeSoundboardOutput(), incremental = true, isTogglable = false, toolTip = "Switches local soundboard audio between your rig position (quieter) and your speakers."},
+                new ButtonInfo { buttonText = "Soundboard Local Volume", overlapText = "Soundboard Local Volume <color=grey>[</color><color=green>100%</color><color=grey>]</color>", method =() => Sound.ChangeLocalVolume(), enableMethod =() => Sound.ChangeLocalVolume(), disableMethod =() => Sound.ChangeLocalVolume(false), incremental = true, isTogglable = false, toolTip = "How loud the soundboard is to you (rig or speakers). 0-200%."},
                 new ButtonInfo { buttonText = "Soundboard Mic Volume", overlapText = "Soundboard Mic Volume <color=grey>[</color><color=green>100%</color><color=grey>]</color>", method =() => Sound.ChangeMicVolume(), enableMethod =() => Sound.ChangeMicVolume(), disableMethod =() => Sound.ChangeMicVolume(false), incremental = true, isTogglable = false, toolTip = "How loud the soundboard is through your microphone to others. 0-200%."},
                 new ButtonInfo { buttonText = "High Quality Soundboard", enableMethod =() => { Sound.HighQuality = true; }, disableMethod =() => { Sound.HighQuality = false; }, toolTip = "High-quality: 48kHz mixing, peak normalization, soft limiting — best quality to you and lobby."},
                 new ButtonInfo { buttonText = "Loop Sounds", enableMethod =() => Sound.LoopAudio = true, disableMethod =() => Sound.LoopAudio = false, toolTip = "Makes sounds loop forever until stopped."},
@@ -2733,13 +2746,6 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Exit Mod List", method = () => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page." }
             },
 
-            new[] // External Mods
-            {
-                new ButtonInfo { buttonText = "Exit External Mods", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page."},
-                new ButtonInfo { buttonText = "Restart Gorilla Tag", method =() => Important.RestartGame(), isTogglable = false, toolTip = "At the top as requested. Restarts Gorilla Tag so newly installed external mods load."},
-                new ButtonInfo { buttonText = "Open Plugins Folder", method =() => System.Diagnostics.Process.Start(FileUtilities.GetGamePath() + "/BepInEx/plugins"), isTogglable = false, toolTip = "Opens BepInEx/plugins in Explorer."},
-            },
-
             new[] // iiServers [50]
             {
                 new ButtonInfo { buttonText = "Exit iiServers", method =() => CurrentCategoryName = "Room Mods", isTogglable = false, toolTip = "Back to Room Mods."},                new ButtonInfo { buttonText = "Connect to iiServers", enableMethod = IiServersManager.Connect, disableMethod = IiServersManager.Disconnect, toolTip = "Live swap to private Photon Cloud." },
@@ -2756,37 +2762,62 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Skip Track", method = Important.SkipTrack, isTogglable = false, toolTip = "Skips the current track.", hideFromArraylist = true}
             },
             new[] {
-                new ButtonInfo { buttonText = "Exit Configs", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page." },
-                new ButtonInfo { buttonText = "Community Configs", method = Config.EnterCommunityConfigs, isTogglable = false, toolTip = "Browse and apply community configurations." },
-                new ButtonInfo { buttonText = "Downloaded Config Files", method = Config.EnterDownloadedConfigs, isTogglable = false, toolTip = "Browse and apply saved config files." },
-                new ButtonInfo { buttonText = "Import Config File", method = Config.ImportConfigFile, isTogglable = false, toolTip = "Import a configuration file or paste from clipboard." },
-                new ButtonInfo { buttonText = "Save Config", method = Config.SaveConfig, isTogglable = false, toolTip = "Save your current setup to a config file." },
-                new ButtonInfo { buttonText = "<color=red>Clear all config</color>", method = Config.ClearAllConfig, isTogglable = false, toolTip = "Clears all enabled mods and active configs." }
+                new ButtonInfo { buttonText = "Exit Room History", method =() => CurrentCategoryName = "Room Mods", isTogglable = false, toolTip = "Returns you back to the room mods." }
             },
             new[] {
-                new ButtonInfo { buttonText = "Exit Community Configs", method =() => CurrentCategoryName = "Configs", isTogglable = false, toolTip = "Returns you back to the configs menu." }
+                new ButtonInfo { buttonText = "Exit Menu Stats", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page." }
             },
             new[] {
-                new ButtonInfo { buttonText = "Exit Downloaded Configs", method =() => CurrentCategoryName = "Configs", isTogglable = false, toolTip = "Returns you back to the configs menu." }
+                new ButtonInfo { buttonText = "Exit Keyboard Settings", method =() => CurrentCategoryName = "Settings", isTogglable = false, toolTip = "Returns you back to the settings menu." },
+                new ButtonInfo { buttonText = "Keyboard Preview", enableMethod =() => KeyboardSettings.SetPreview(true), disableMethod =() => KeyboardSettings.SetPreview(false), toolTip = "Spawns the VR Keyboard so you can live test your settings." },
+                new ButtonInfo { buttonText = "Keyboard Theme", overlapText = "Keyboard Theme <color=grey>[</color><color=green>Follow Menu</color><color=grey>]</color>", method =() => KeyboardSettings.CycleTheme(true), enableMethod =() => KeyboardSettings.CycleTheme(true), disableMethod =() => KeyboardSettings.CycleTheme(false), incremental = true, isTogglable = false, toolTip = "Changes the VR Keyboard color theme." },
+                new ButtonInfo { buttonText = "Keyboard Transparency", overlapText = "Keyboard Transparency <color=grey>[</color><color=green>100%</color><color=grey>]</color>", method =() => KeyboardSettings.CycleAlpha(true), enableMethod =() => KeyboardSettings.CycleAlpha(true), disableMethod =() => KeyboardSettings.CycleAlpha(false), incremental = true, isTogglable = false, toolTip = "Changes how transparent the VR Keyboard is." },
+                new ButtonInfo { buttonText = "Keyboard Scale", overlapText = "Keyboard Scale <color=grey>[</color><color=green>1.00x</color><color=grey>]</color>", method =() => KeyboardSettings.CycleScale(true), enableMethod =() => KeyboardSettings.CycleScale(true), disableMethod =() => KeyboardSettings.CycleScale(false), incremental = true, isTogglable = false, toolTip = "Changes the size of the VR Keyboard." },
+                new ButtonInfo { buttonText = "Keyboard Height", overlapText = "Keyboard Height <color=grey>[</color><color=green>0.00m</color><color=grey>]</color>", method =() => KeyboardSettings.CycleHeight(true), enableMethod =() => KeyboardSettings.CycleHeight(true), disableMethod =() => KeyboardSettings.CycleHeight(false), incremental = true, isTogglable = false, toolTip = "Adjusts the vertical offset of the VR Keyboard." },
+                new ButtonInfo { buttonText = "Keyboard Distance", overlapText = "Keyboard Distance <color=grey>[</color><color=green>0.00m</color><color=grey>]</color>", method =() => KeyboardSettings.CycleDistance(true), enableMethod =() => KeyboardSettings.CycleDistance(true), disableMethod =() => KeyboardSettings.CycleDistance(false), incremental = true, isTogglable = false, toolTip = "Adjusts how far forward the VR Keyboard spawns." },
+                new ButtonInfo { buttonText = "Keyboard Sound", overlapText = "Keyboard Sound <color=grey>[</color><color=green>Tap</color><color=grey>]</color>", method =() => KeyboardSettings.CycleSound(true), enableMethod =() => KeyboardSettings.CycleSound(true), disableMethod =() => KeyboardSettings.CycleSound(false), incremental = true, isTogglable = false, toolTip = "Changes the sound played when pressing VR Keyboard keys." },
+                new ButtonInfo { buttonText = "Keyboard Haptics", overlapText = "Keyboard Haptics <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => KeyboardSettings.CycleHaptic(true), enableMethod =() => KeyboardSettings.CycleHaptic(true), disableMethod =() => KeyboardSettings.CycleHaptic(false), incremental = true, isTogglable = false, toolTip = "Changes controller vibration strength when pressing keys." },
+                new ButtonInfo { buttonText = "Keyboard Key Animation", enabled = true, enableMethod =() => KeyboardSettings.SetKeyAnimation(true), disableMethod =() => KeyboardSettings.SetKeyAnimation(false), toolTip = "Toggles the press animation on VR Keyboard keys." },
+                new ButtonInfo { buttonText = "Reset Keyboard Settings", method = KeyboardSettings.ResetAll, isTogglable = false, toolTip = "Resets all VR Keyboard customizations to defaults." }
             },
             new[] {
-                new ButtonInfo { buttonText = "Exit Admin Cosmetics", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page." },
-                //new ButtonInfo { buttonText = "Admin Badge", enableMethod =() => Admin.ToggleCosmetic("LBAAD.", true), disableMethod =() => Admin.ToggleCosmetic("LBAAD.", false), toolTip = "Gives you the Gold Administrator badge (visible to menu users)." },
-                //new ButtonInfo { buttonText = "AA Creator", enableMethod =() => Admin.ToggleCosmetic("LBANI.", true), disableMethod =() => Admin.ToggleCosmetic("LBANI.", false), toolTip = "Gives you the Another Axiom Creator badge (visible to menu users)." },
-                //new ButtonInfo { buttonText = "Admin Stick", enableMethod =() => Admin.ToggleCosmetic("LBAAK.", true), disableMethod =() => Admin.ToggleCosmetic("LBAAK.", false), toolTip = "Gives you the glowing Admin Stick (visible to menu users)." },
-                //new ButtonInfo { buttonText = "Grab Admin Stick", enableMethod =() => Admin.GrabHoldable("LBAAK", true), disableMethod =() => Admin.GrabHoldable("LBAAK", false), toolTip = "Holds the Admin Stick in your right hand." },
-                //new ButtonInfo { buttonText = "Finger Painter", enableMethod =() => Admin.ToggleCosmetic("LBADE.", true), disableMethod =() => Admin.ToggleCosmetic("LBADE.", false), toolTip = "Gives you the Finger Painter badge (visible to menu users)." },
-                //new ButtonInfo { buttonText = "Illustrator", enableMethod =() => Admin.ToggleCosmetic("LBAGS.", true), disableMethod =() => Admin.ToggleCosmetic("LBAGS.", false), toolTip = "Gives you the Illustrator badge (visible to menu users)." },
-                //new ButtonInfo { buttonText = "Forest Guide", enableMethod =() => Admin.ToggleCosmetic("LMAPY.", true), disableMethod =() => Admin.ToggleCosmetic("LMAPY.", false), toolTip = "Gives you the Forest Guide stick (visible to menu users)." },
-                //new ButtonInfo { buttonText = "Grab Forest Guide", enableMethod =() => Admin.GrabHoldable("LMAPY", true), disableMethod =() => Admin.GrabHoldable("LMAPY", false), toolTip = "Holds the Forest Guide stick in your right hand." },
-                //new ButtonInfo { buttonText = "All Admin Cosmetics", enableMethod = Admin.EnableAll, disableMethod = Admin.DisableAll, toolTip = "Enables all admin cosmetics at once." },
-                //new ButtonInfo { buttonText = "Admin Cosmetics Others", enableMethod =() => Admin.showOtherAdminCosmetics = true, disableMethod =() => Admin.showOtherAdminCosmetics = false, enabled = true, toolTip = "Displays admin cosmetics on verified admins in your lobby." }
+                new ButtonInfo { buttonText = "Exit Competitive", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page." },
+                new ButtonInfo { buttonText = "Unlock Competitive Queue", method =() => GorillaComputer.instance.CompQueueUnlockButtonPress(), isTogglable = false, toolTip = "Permanently unlocks the competitive queue."},
+                new ButtonInfo { buttonText = "Change Queue to Competitive", overlapText = "Change Queue <color=grey>[</color><color=green>Competitive</color><color=grey>]</color>", method =() => GorillaComputer.instance.currentQueue = "COMPETITIVE", isTogglable = false, toolTip = "Changes your queue to competitive."},
+                new ButtonInfo { buttonText = "No Finger Movement", aliases = new[] { "Disable Fingers" }, method = Safety.NoFinger, toolTip = "Makes your fingers not move, so you can use wall walk without getting called out." },
+                new ButtonInfo { buttonText = "Wall Walk <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Wall Walk <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.WallWalk, toolTip = "Makes you get brought towards any wall you touch when holding <color=green>grip</color>."},
+                new ButtonInfo { buttonText = "Legitimate Wall Walk <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Legitimate Wall Walk <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.LegitimateWallWalk, toolTip = "Makes you get brought towards any wall you touch when holding <color=green>grip</color>, but less noticable."},
+                new ButtonInfo { buttonText = "Branch Helper", method = Movement.BranchHelper, toolTip = "Subtly guides your fall toward nearby tree branches and softens narrow branch catches." },
+                new ButtonInfo { buttonText = "Lucio Assist <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Lucio Wall Assist <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.LucioWallAssist, toolTip = "Makes Lucio Running alot easier while holding <color=green>grip</color>." },
+                new ButtonInfo { buttonText = "Auto Branch <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Auto Branch <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.AutoBranch, toolTip = "Makes your character automatically branch when holding <color=green>grip</color>."},
+                new ButtonInfo { buttonText = "Change Auto Branch Speed", overlapText = "Change Auto Branch Speed <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeAutoBranchSpeed(), enableMethod =() => Movement.ChangeAutoBranchSpeed(), disableMethod =() => Movement.ChangeAutoBranchSpeed(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the Auto Branch mod."},
+                new ButtonInfo { buttonText = "Slippery Surface Helper", aliases = new[] { "Slippery Wall Helper" }, enableMethod =() => SlidePatch.minimalSlip = true, disableMethod =() => SlidePatch.minimalSlip = false, toolTip = "Helps you stick to slippery walls more, but doesn't remove the slipperiness."},
+                new ButtonInfo { buttonText = "Pull Mod <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Pull Mod <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.PullMod, toolTip = "Pulls you more whenever you walk to simulate speed without modifying your velocity."},
+                new ButtonInfo { buttonText = "Grounded Pull Mod <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Grounded Pull Mod <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.GroundedPullMod, toolTip = "Pulls you smoothly only while grounded with grip held."},
+                new ButtonInfo { buttonText = "Proximity Player Cam", method = Visuals.ProximityPlayerCam, disableMethod = Visuals.DisableProximityPlayerCam, toolTip = "Shows the nearest nearby player's view in the top-right of your eye when they are close." }
+            },
+            new[] {
+                new ButtonInfo { buttonText = "Exit Competitive Settings", method =() => CurrentCategoryName = "Settings", isTogglable = false, toolTip = "Returns you back to the settings menu." },
+                new ButtonInfo { buttonText = "Left Hand Wall Walk", method =() => Movement.leftWallWalk = true, disableMethod =() => Movement.leftWallWalk = false, toolTip = "Swaps the wall walk mod to your left hand."},
+                new ButtonInfo { buttonText = "Both Hands Wall Walk", method =() => Movement.bothWallWalk = true, disableMethod =() => Movement.bothWallWalk = false, toolTip = "Allows you to use wall walk with both of your hands."},
+                new ButtonInfo { buttonText = "Change Wall Walk Strength", overlapText = "Change Wall Walk Strength <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeWallWalkStrength(), enableMethod =() => Movement.ChangeWallWalkStrength(), disableMethod =() => Movement.ChangeWallWalkStrength(false), incremental = true, isTogglable = false, toolTip = "Changes the strength of the wall walk mod."},
+                new ButtonInfo { buttonText = "Change Pull Mod Power", overlapText = "Change Pull Mod Power <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangePullModPower(), enableMethod =() => Movement.ChangePullModPower(), disableMethod =() => Movement.ChangePullModPower(false), incremental = true, isTogglable = false, toolTip = "Changes the power of the pull mod."},
+                new ButtonInfo { buttonText = "Change Auto Branch Speed", overlapText = "Change Auto Branch Speed <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeAutoBranchSpeed(), enableMethod =() => Movement.ChangeAutoBranchSpeed(), disableMethod =() => Movement.ChangeAutoBranchSpeed(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the Auto Branch mod."},
+                new ButtonInfo { buttonText = "Change Proximity Cam Range", overlapText = "Proximity Cam Range <color=grey>[</color><color=green>12m</color><color=grey>]</color>", method =() => Visuals.ChangeProximityCamRange(), enableMethod =() => Visuals.ChangeProximityCamRange(), disableMethod =() => Visuals.ChangeProximityCamRange(false), incremental = true, isTogglable = false, toolTip = "Changes the detection range of Proximity Player Cam." }
+            },
+            new[] {
+                new ButtonInfo { buttonText = "Exit Themes", method = ThemeBrowser.Back, isTogglable = false },
+                new ButtonInfo { buttonText = "Previous Theme", method = () => ThemeBrowser.Move(-1), isTogglable = false },
+                new ButtonInfo { buttonText = "Next Theme", method = () => ThemeBrowser.Move(1), isTogglable = false },
+                new ButtonInfo { buttonText = "Randomize Theme", method = ThemeBrowser.Shuffle, isTogglable = false },
+                new ButtonInfo { buttonText = "Apply Theme", method = ThemeBrowser.Apply, isTogglable = false }
             }
         };
 
         private static readonly HashSet<string> allowedModCategories = new HashSet<string>
         {
             "Movement Mods",
+            "Competitive",
             "Fun Mods",
             "Visual Mods",
             "Advantage Mods",
@@ -2853,15 +2884,15 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             "Detected Settings",
             "Achievements",
             "Mod List",
-            "External Mods",
             "iiServers",
             "Music Player",
-            "Configs",
-            "Community Configs",
-            "Downloaded Config Files",
-            "Admin Cosmetics",
+            "Room History",
+            "Menu Stats",
+            "Keyboard Settings",
+            "Competitive",
+            "Competitive Settings",
+            "Themes",
         };
-
         public static int _currentCategoryIndex;
         public static event Action OnCategoryChanged;
 
@@ -2901,6 +2932,68 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             }
         }
 
+        private static readonly Dictionary<string, ButtonInfo> cacheGetById = new Dictionary<string, ButtonInfo>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Regex idTagStripRegex = new Regex("<.*?>", RegexOptions.Compiled);
+        private static bool modIdsInitialized;
+
+        public static string ComputeModId(string buttonText)
+        {
+            if (string.IsNullOrEmpty(buttonText))
+                return string.Empty;
+
+            string clean = idTagStripRegex.Replace(buttonText, string.Empty).Trim().ToLowerInvariant();
+            while (clean.Contains("  "))
+                clean = clean.Replace("  ", " ");
+
+            using SHA256 sha = SHA256.Create();
+            byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(clean));
+            return $"{hash[0]:x2}{hash[1]:x2}{hash[2]:x2}{hash[3]:x2}";
+        }
+
+        public static void EnsureModIds()
+        {
+            if (modIdsInitialized)
+                return;
+            modIdsInitialized = true;
+            cacheGetById.Clear();
+
+            foreach (ButtonInfo[] list in buttons)
+            {
+                if (list == null)
+                    continue;
+                foreach (ButtonInfo button in list)
+                {
+                    if (button == null)
+                        continue;
+                    if (string.IsNullOrEmpty(button.id))
+                        button.id = ComputeModId(button.buttonText);
+                    if (!string.IsNullOrEmpty(button.id) && !cacheGetById.ContainsKey(button.id))
+                        cacheGetById[button.id] = button;
+                }
+            }
+        }
+
+        public static string GetModId(ButtonInfo info)
+        {
+            if (info == null)
+                return string.Empty;
+            if (string.IsNullOrEmpty(info.id))
+            {
+                info.id = ComputeModId(info.buttonText);
+                if (!string.IsNullOrEmpty(info.id) && !cacheGetById.ContainsKey(info.id))
+                    cacheGetById[info.id] = info;
+            }
+            return info.id;
+        }
+
+        public static ButtonInfo GetById(string id)
+        {
+            if (string.IsNullOrEmpty(id))
+                return null;
+            EnsureModIds();
+            return cacheGetById.TryGetValue(id, out ButtonInfo found) ? found : null;
+        }
+
         private static readonly Dictionary<string, (int Category, int Index)> cacheGetIndex = new Dictionary<string, (int Category, int Index)>(); // Looping through 800 elements is not a light task :/
 
         /// Returns the ButtonInfo for the given button text.
@@ -2908,6 +3001,8 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
         /// <returns>Button</returns>
         public static ButtonInfo GetIndex(string buttonText)
         {
+            if (buttonText == "Menu Theme") buttonText = MenuTheme.Key;
+            if (buttonText == "PlayerInfo ESP") buttonText = "Outline Info ESP";
             if (buttonText == null)
                 return null;
 
@@ -3049,6 +3144,9 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
 The mod cemetary
 Every mod listed below has been removed from the menu, for one reason or another
 
+new ButtonInfo { buttonText = "Voice Hijack", method = Fun.VoiceHijack, disableMethod = Fun.DisableTalkThrough, toolTip = "Automatically hijacks the newest joiner's voice slot with your mic the moment they join, silencing their own mic."},
+new ButtonInfo { buttonText = "Keep Target", enableMethod =() => Fun.talkThroughKeepTarget = true, disableMethod =() => Fun.talkThroughKeepTarget = false, toolTip = "Locks the current hijack target so Voice Hijack ignores new joiners."},
+new ButtonInfo { buttonText = "Talk to Specific Player", enableMethod = Fun.Enable_TalkToPlayer, method = Fun.TalkToPlayerUpdate, disableMethod = Fun.Disable_TalkToPlayer, toolTip = "Shoot a player to only hear them, muting everyone else."},
 new ButtonInfo { buttonText = "Lightning Time Overlay", method = Visuals.StrikeTimeOverlay, disableMethod =() => NotificationManager.information.Remove("Lightning"), toolTip = "Displays the time until lightning strikes again."},
 new ButtonInfo { buttonText = "Spawn Lightning", method = Visuals.SpawnLightning, isTogglable = false, toolTip = "Spawns a manual lightning strike client sided." },
 
@@ -3189,7 +3287,7 @@ new ButtonInfo { buttonText = "Crash Gun", method =() => Overpowered.CrashGun(),
 new ButtonInfo { buttonText = "Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", method =() => Overpowered.CrashAll(), toolTip = "Crashes everyone in the room when holding <color=green>grip</color>." },
 
 new ButtonInfo { buttonText = "Instant Crash Gun", method =() => Overpowered.InstantCrashGun(), toolTip = "Crashes whoever your hand desires instantly." },
-new ButtonInfo { buttonText = "Instant Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color>", overlapText = "Instant Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", method =() => Overpowered.InstantCrashAll(), toolTip = "Crashes everyone in the room instantly when holding <color=green>grip</color>." },
+new ButtonInfo { buttonText = "Instant Crash All <color=grey>[</color><color>green>T</color><color=grey>]</color>", overlapText = "Instant Crash All <color=grey>[</color><color=green>T</color><color=grey>]</color> <color=grey>[</color><color=green>T</color><color=grey>]</color>", method =() => Overpowered.InstantCrashAll(), toolTip = "Crashes everyone in the room instantly when holding <color=green>grip</color>." },
 
 new ButtonInfo { buttonText = "Instant Crank Elves", method =() => Projectiles.InstantCrankElf(), disableMethod =() => Projectiles.DisableInstantCrankElf(), toolTip = "Makes the elf launcher instantly spawn elves when barely moving the handle." },
 new ButtonInfo { buttonText = "Elf Launcher Spam <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Elf Launcher Spam <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method =() => Projectiles.ElfLauncherSpam(), toolTip = "Spams the elf launcher cosmetic when holding <color=green>grip</color>." },

@@ -13,12 +13,11 @@ namespace iiMenu
         public const string GUID = "corgi.gorillatag.iireborn";
         public const string Name = "ii Reborn";
         public const string Description = "A Gorilla Tag mod menu.";
-        public const string BuildTimestamp = "2026-12-07T04:00:00Z";
-        public const string Version = "1.2.9";
+        public const string BuildTimestamp = "2026-12-18T18:17:08Z";
+        public const string Version = "1.3.0";
 
         public const string BaseDirectory = "iiReborn";
-        public const string LegacyBaseDirectory = "iisStupidMenu"; // ii Reborn has no affiliation with nor endorsement by Goldentrophy Software or its name, "ii's Stupid Menu". this is purely a database migration path
-        public const string ClientResourcePath = "iiMenu.Resources.Client";
+        public const string ClientResourcePath = "iiMenu.Resources.Bundles";
         public const string ServerResourcePath = "https://raw.githubusercontent.com/iimenu/project/main/Resources/Server";
 
         public const string DiscordAppId = "1557107020060954684";

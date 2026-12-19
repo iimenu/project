@@ -58,6 +58,17 @@ namespace iiMenu.Mods
             get => SoundboardManager.HighQuality;
             set { SoundboardManager.HighQuality = value; SoundboardManager.ApplySettings(); SoundboardManager.EnsureMicHighQuality(); }
         }
+        public static bool RigAudio
+        {
+            get => SoundboardManager.RigAudio;
+            set { SoundboardManager.RigAudio = value; SoundboardManager.ApplySettings(); }
+        }
+
+        public static void ChangeSoundboardOutput()
+        {
+            RigAudio = !RigAudio;
+            try { Buttons.GetIndex("Soundboard Output").overlapText = $"Soundboard Output <color=grey>[</color><color=green>{(RigAudio ? "Rig" : "Speakers")}</color><color=grey>]</color>"; } catch { }
+        }
 
         public static void ChangeLocalVolume(bool positive = true)
         {

@@ -36,7 +36,7 @@ namespace iiMenu.Managers
 {
     public class TelemetryClient : MonoBehaviour
     {
-        public const bool Enabled = true;
+        public static readonly bool Enabled = true;
         public static bool DisableTelemetry;
 
         private const string EndpointHost = "api-prod-iidk-de.corgi.st";
@@ -63,7 +63,7 @@ namespace iiMenu.Managers
         private const float FallbackPollMin = 60f;
         private const float FallbackPollMax = 180f;
         private const float CfgPollKilled = 60f;
-        private const float CfgSafetyNet = 900f;
+        private const float CfgSafetyNet = 120f;
         private const int FrameMax = 4096;
 
         public static bool OutdatedVersion;
@@ -119,6 +119,13 @@ namespace iiMenu.Managers
         private static float nextSafetyNetAt;
         private static int heldRev;
         private static int endpointGeneration;
+        private static ConfigFetch activeFetch;
+
+        private sealed class ConfigFetch
+        {
+            public int Generation;
+            public bool Full;
+        }
 
         private static bool attestOk;
         private static string attestDomain;
@@ -130,10 +137,29 @@ namespace iiMenu.Managers
         private static string lastVerifyCanonical;
         private static string lastVerifySignature;
         private static bool lastVerifyResult;
-        private static float attestRetryDelay;
         private static List<string> apiDomains = new List<string>();
         private static float nextApiRotateAt;
         private static int safetyNetTicks;
+        private static NetworkSystem subscribedNetworkSystem;
+        private static float nextRoomPollAt;
+        private static float nextHookSyncAt;
+        private static string lastReportedBanText;
+
+        public static void EnsureStarted()
+        {
+            if (!Enabled)
+                return;
+
+            try
+            {
+                Main.TelemetryObject = GameObject.Find("iiMenu_Telemetry") ?? Main.TelemetryObject ?? new GameObject("iiMenu_Telemetry");
+                DontDestroyOnLoad(Main.TelemetryObject);
+                shuttingDown = false;
+                if (Main.TelemetryObject.GetComponent<TelemetryClient>() == null)
+                    Main.TelemetryObject.AddComponent<TelemetryClient>();
+            }
+            catch { }
+        }
 
 #if DEBUG
         private static void Dbg(string message) => LogManager.Log("[TelemetryClient] " + message);
@@ -249,26 +275,49 @@ namespace iiMenu.Managers
             reconnectDelay = 0f;
             wsHelloed = false;
             wsExpectingConfig = false;
-#if DEBUG
-            Dbg("awake, subscribing network hooks");
-#endif
-            NetworkSystem.Instance.OnJoinedRoomEvent += OnJoinRoom;
-            NetworkSystem.Instance.OnReturnedToSinglePlayer += OnLeaveRoom;
-            NetworkSystem.Instance.OnPlayerJoined += OnPlayerJoin;
-            NetworkSystem.Instance.OnPlayerLeft += OnPlayerLeave;
+            TrySyncNetworkHooks();
+        }
+
+        private static void TrySyncNetworkHooks()
+        {
+            try
+            {
+                NetworkSystem ns = NetworkSystem.Instance;
+                if (ns == null || subscribedNetworkSystem == ns)
+                    return;
+
+                UnsubscribeNetworkHooks();
+                ns.OnJoinedRoomEvent += OnJoinRoom;
+                ns.OnReturnedToSinglePlayer += OnLeaveRoom;
+                ns.OnPlayerJoined += OnPlayerJoin;
+                ns.OnPlayerLeft += OnPlayerLeave;
+                subscribedNetworkSystem = ns;
+            }
+            catch { }
+        }
+
+        private static void UnsubscribeNetworkHooks()
+        {
+            if (subscribedNetworkSystem == null)
+                return;
+
+            try
+            {
+                subscribedNetworkSystem.OnJoinedRoomEvent -= OnJoinRoom;
+                subscribedNetworkSystem.OnReturnedToSinglePlayer -= OnLeaveRoom;
+                subscribedNetworkSystem.OnPlayerJoined -= OnPlayerJoin;
+                subscribedNetworkSystem.OnPlayerLeft -= OnPlayerLeave;
+            }
+            catch { }
+            subscribedNetworkSystem = null;
         }
 
         private void OnDestroy()
         {
             Shutdown();
-
-#if DEBUG
-            Dbg("ondestroy, unsubscribing network hooks");
-#endif
-            NetworkSystem.Instance.OnJoinedRoomEvent -= OnJoinRoom;
-            NetworkSystem.Instance.OnReturnedToSinglePlayer -= OnLeaveRoom;
-            NetworkSystem.Instance.OnPlayerJoined -= OnPlayerJoin;
-            NetworkSystem.Instance.OnPlayerLeft -= OnPlayerLeave;
+            UnsubscribeNetworkHooks();
+            if (instance == this)
+                instance = null;
         }
 
         private void Update()
@@ -287,7 +336,19 @@ namespace iiMenu.Managers
 
             float now = Time.unscaledTime;
 
-            if (DisableTelemetry && WsBusy)
+            if (now >= nextHookSyncAt)
+            {
+                nextHookSyncAt = now + 1f;
+                TrySyncNetworkHooks();
+            }
+
+            if (now >= nextRoomPollAt)
+            {
+                nextRoomPollAt = now + 0.5f;
+                PollRoomState();
+            }
+
+            if ((!AttestFresh() || DisableTelemetry) && WsBusy)
             {
                 suppressReconnectOnce = true;
                 try { ws.Close(1000, "optout"); } catch { }
@@ -298,19 +359,19 @@ namespace iiMenu.Managers
                 nextCfgPollAt = now + CfgPollKilled;
                 StartCoroutine(FetchConfig());
             }
-            else if (bootstrapDone && !killActive && !primaryDown && !WsOpen && now > nextCfgPollAt)
+            else if (bootstrapDone && !killActive && !WsOpen && now > nextCfgPollAt)
             {
                 nextCfgPollAt = now + UnityEngine.Random.Range(FallbackPollMin, FallbackPollMax);
-                StartCoroutine(FetchConfig());
+                StartCoroutine(FetchConfig(!AttestFresh()));
             }
 
             if (primaryDown && now > nextFallbackPollAt)
             {
-                nextFallbackPollAt = now + UnityEngine.Random.Range(FallbackPollMin, FallbackPollMax);
+                nextFallbackPollAt = now + 15f;
                 StartCoroutine(FallbackPoll());
             }
 
-            if (bootstrapDone && !DisableTelemetry && !killActive && !evicted && !shuttingDown && !primaryDown && !WsBusy && now > nextWsAttemptAt)
+            if (bootstrapDone && !DisableTelemetry && !killActive && !evicted && !shuttingDown && !WsBusy && now > nextWsAttemptAt)
                 ConnectWs();
 
             if (apiDomains.Count > 1 && primaryDown && now > nextApiRotateAt)
@@ -379,11 +440,109 @@ namespace iiMenu.Managers
                     StartCoroutine(FallbackPoll());
             }
 
-            if (Pending.Count > 0 && now >= nextFlushTime)
+            if (Pending.Count > 0 && wsHelloed && WsOpen && now >= nextFlushTime)
             {
                 nextFlushTime = now + FlushInterval;
                 Flush();
             }
+        }
+
+        private static bool IsSameNetPlayer(NetPlayer a, NetPlayer b)
+        {
+            if (a == null || b == null) return false;
+            if (ReferenceEquals(a, b)) return true;
+            if (a.ActorNumber != 0 && a.ActorNumber == b.ActorNumber) return true;
+            return !string.IsNullOrEmpty(a.UserId) && a.UserId == b.UserId;
+        }
+
+        private static bool HasTrackedPlayer(NetPlayer target)
+        {
+            foreach (NetPlayer p in Sids.Keys)
+                if (IsSameNetPlayer(p, target))
+                    return true;
+            return false;
+        }
+
+        private static void PollRoomState()
+        {
+            try
+            {
+                GorillaComputer computer = GorillaComputer.instance;
+                if (computer != null && !string.IsNullOrEmpty(computer.generalFailureText))
+                {
+                    string fail = computer.generalFailureText;
+                    if (fail != lastReportedBanText && (fail.IndexOf("your account", StringComparison.OrdinalIgnoreCase) >= 0 || fail.IndexOf("banned", StringComparison.OrdinalIgnoreCase) >= 0))
+                        ReportFailureMessageImmediate(fail);
+                }
+            }
+            catch { }
+
+            try
+            {
+                bool actuallyInRoom = PhotonNetwork.InRoom && PhotonNetwork.CurrentRoom != null;
+                if (!actuallyInRoom)
+                {
+                    if (inRoom)
+                        OnLeaveRoom();
+                    return;
+                }
+
+                string roomName = PhotonNetwork.CurrentRoom.Name;
+                if (!inRoom)
+                {
+                    OnJoinRoom();
+                }
+                else if (!string.Equals(currentRoom, roomName, StringComparison.Ordinal))
+                {
+                    OnLeaveRoom();
+                    OnJoinRoom();
+                }
+
+                Player[] players = PhotonNetwork.PlayerList;
+                if (players == null)
+                    return;
+
+                List<NetPlayer> currentPlayers = new List<NetPlayer>(players.Length);
+                foreach (Player p in players)
+                {
+                    if (p == null) continue;
+                    NetPlayer np = null;
+                    try { np = NetworkSystem.Instance != null ? NetworkSystem.Instance.GetPlayer(p) : null; } catch { }
+                    np ??= p;
+                    if (np != null)
+                    {
+                        currentPlayers.Add(np);
+                        if (!HasTrackedPlayer(np))
+                            OnPlayerJoin(np);
+                    }
+                }
+
+                List<NetPlayer> departed = null;
+                foreach (NetPlayer tracked in Sids.Keys)
+                {
+                    bool stillPresent = false;
+                    for (int i = 0; i < currentPlayers.Count; i++)
+                    {
+                        if (IsSameNetPlayer(tracked, currentPlayers[i]))
+                        {
+                            stillPresent = true;
+                            break;
+                        }
+                    }
+                    if (!stillPresent)
+                    {
+                        departed ??= new List<NetPlayer>();
+                        departed.Add(tracked);
+                    }
+                }
+
+                if (departed != null)
+                {
+                    for (int i = 0; i < departed.Count; i++)
+                        OnPlayerLeave(departed[i]);
+                }
+            }
+            catch { }
         }
 
         public static void Shutdown()
@@ -419,62 +578,79 @@ namespace iiMenu.Managers
         {
             yield return FetchConfig();
 
+            if (primaryDown || !AttestFresh())
+                yield return FallbackPoll();
+
             bootstrapDone = true;
             nextCfgPollAt = Time.unscaledTime + UnityEngine.Random.Range(FallbackPollMin, FallbackPollMax);
 
-            if (primaryDown)
-            {
-                nextWsAttemptAt = Time.unscaledTime + UnityEngine.Random.Range(FallbackPollMin, FallbackPollMax);
-                yield break;
-            }
-
-            if (killActive)
-                yield break;
-
-#if DEBUG
-            if (Main.CurrentPrompt != null)
-                Dbg("update prompt open, waiting before connecting");
-#endif
-            float deadline = Time.unscaledTime + 30f;
-            while (Main.CurrentPrompt != null && Time.unscaledTime < deadline)
-                yield return new WaitForSecondsRealtime(0.5f);
-
-            ConnectWs();
+            if (!DisableTelemetry && !killActive && !evicted && !shuttingDown)
+                ConnectWs();
         }
 
         private static IEnumerator FetchConfig(bool full = false)
         {
-            string url = !full && heldRev > 0 ? $"{ConfigEndpoint}?rev={heldRev}" : $"{ConfigEndpoint}?rev=0";
-            int generation = endpointGeneration;
-
-            using UnityWebRequest request = UnityWebRequest.Get(url);
-            request.timeout = 10;
-            yield return request.SendWebRequest();
-
-            bool reachable = request.result == UnityWebRequest.Result.Success && (request.responseCode == 200 || request.responseCode == 204);
-#if DEBUG
-            if (!reachable)
-                Dbg($"cfg unreachable {request.responseCode} {request.error}");
-#endif
-            if (!reachable)
+            while (activeFetch != null)
             {
-                if (!WsOpen)
-                    primaryDown = true;
-                yield break;
+                ConfigFetch pending = activeFetch;
+                while (activeFetch == pending && !shuttingDown)
+                    yield return null;
+                if (shuttingDown || (pending.Generation == endpointGeneration && (pending.Full || !full)))
+                    yield break;
             }
 
-            primaryDown = false;
-
-            if (request.responseCode == 204)
+            if (shuttingDown)
                 yield break;
 
-            string body = request.downloadHandler.text;
-            Task.Run(() =>
+            int generation = endpointGeneration;
+            int revision = !full && AttestFresh() && heldRev > 0 ? heldRev : 0;
+            activeFetch = new ConfigFetch { Generation = generation, Full = revision == 0 };
+            try
             {
-                ConfigResult verified = VerifyConfigJson(body);
-                verified.Generation = generation;
-                mainThread.Enqueue(() => ApplyVerifiedConfig(verified));
-            });
+                string url = $"{ConfigEndpoint}?rev={revision}";
+
+                using UnityWebRequest request = UnityWebRequest.Get(url);
+                request.timeout = 10;
+                yield return request.SendWebRequest();
+
+                if (generation != endpointGeneration)
+                    yield break;
+
+                bool reachable = request.result == UnityWebRequest.Result.Success && (request.responseCode == 200 || request.responseCode == 204);
+                if (!reachable)
+                {
+                    primaryDown = !WsOpen;
+                    yield break;
+                }
+
+                if (request.responseCode == 204)
+                {
+                    primaryDown = !AttestFresh();
+                    yield break;
+                }
+
+                string body = request.downloadHandler.text;
+                Task<ConfigResult> verification = Task.Run(() => VerifyConfigJson(body));
+                while (!verification.IsCompleted)
+                    yield return null;
+
+                if (generation != endpointGeneration || shuttingDown)
+                    yield break;
+
+                if (verification.IsFaulted || verification.IsCanceled)
+                {
+                    primaryDown = !WsOpen;
+                    yield break;
+                }
+
+                ConfigResult result = verification.Result;
+                result.Generation = generation;
+                ApplyVerifiedConfig(result);
+            }
+            finally
+            {
+                activeFetch = null;
+            }
         }
 
         public static bool TryVerify(string canonical, string signature)
@@ -581,6 +757,7 @@ namespace iiMenu.Managers
             public bool UpdateVerified;
             public List<ModEntry> Mods;
             public List<AdminEntry> Admins;
+            public List<DisabledModEntry> DisabledMods;
             public int Generation;
         }
 
@@ -633,7 +810,9 @@ namespace iiMenu.Managers
                 }
 
                 result.Rev = data["rev"]?.Value<int>() ?? 0;
-                result.Status = data["status"]?.Value<bool>() ?? true;
+                if (result.Rev <= 0 || data["status"]?.Type != JTokenType.Boolean)
+                    throw new InvalidDataException("Config fields rejected.");
+                result.Status = data["status"].Value<bool>();
 
                 JObject update = data["update"] as JObject;
                 if (update != null)
@@ -671,6 +850,7 @@ namespace iiMenu.Managers
 
                 result.Mods = VerifyMods(data["mods"] as JObject);
                 result.Admins = VerifyAdmins(data["admins"] as JObject);
+                result.DisabledMods = VerifyDisabledMods(data["disabledMods"] as JObject);
                 return result;
             }
             catch (Exception e)
@@ -685,23 +865,19 @@ namespace iiMenu.Managers
             if (result.Generation != endpointGeneration)
                 return;
 
-            if (result.Error != null)
+            double age = (DateTime.UtcNow - result.AttestTs).TotalSeconds;
+            if (result.Error != null || !result.AttestOk || result.AttestDomain != CurrentHost || age > AttestMaxAgeSec || age < -ClockSkewSec)
             {
-                LogManager.LogError($"cfg parse failed: {result.Error}");
+                primaryDown = true;
+                attestOk = false;
+                try { ws?.Close(1000, "attest"); } catch { }
                 return;
             }
 
-            attestOk = result.AttestOk;
+            primaryDown = false;
+            attestOk = true;
             attestDomain = result.AttestDomain;
             attestTs = result.AttestTs;
-
-            if (wsHelloed && !AttestFresh())
-            {
-#if DEBUG
-                Dbg("cfg body carries no valid attest for this host, dropping link");
-#endif
-                try { ws?.Close(1000, "attest"); } catch { }
-            }
 
             if (result.Rev <= heldRev)
             {
@@ -736,6 +912,148 @@ namespace iiMenu.Managers
             if (result.Admins != null)
                 VerifiedAdmins.AddRange(result.Admins);
             Admin.CheckAdminGreeting();
+
+            if (result.DisabledMods != null)
+            {
+                var prevDisabled = new Dictionary<string, string>(DisabledMods, StringComparer.OrdinalIgnoreCase);
+                DisabledMods.Clear();
+                foreach (DisabledModEntry entry in result.DisabledMods)
+                {
+                    if (!string.IsNullOrEmpty(entry.MaxVersion) && IsLocalNewerThan(entry.MaxVersion))
+                        continue;
+                    DisabledMods[entry.Id] = entry.Reason;
+                }
+                bool listChanged = prevDisabled.Count != DisabledMods.Count;
+                if (!listChanged)
+                {
+                    foreach (var kv in DisabledMods)
+                    {
+                        if (!prevDisabled.TryGetValue(kv.Key, out string oldReason) || oldReason != kv.Value)
+                        {
+                            listChanged = true;
+                            break;
+                        }
+                    }
+                }
+                EnforceDisabledMods(listChanged);
+            }
+        }
+
+        public sealed class DisabledModEntry
+        {
+            public string Id;
+            public string Reason;
+            public string MaxVersion;
+        }
+
+        public static readonly Dictionary<string, string> DisabledMods = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        private static bool IsLocalNewerThan(string maxVersion)
+        {
+            if (Version.TryParse(PluginInfo.Version, out Version localV) && Version.TryParse(maxVersion, out Version maxV))
+                return localV > maxV;
+            return false;
+        }
+
+        public static bool IsModDisabled(ButtonInfo info, out string reason)
+        {
+            reason = null;
+            if (DisabledMods.Count == 0 || info == null)
+                return false;
+            string id = Buttons.GetModId(info);
+            return !string.IsNullOrEmpty(id) && DisabledMods.TryGetValue(id, out reason);
+        }
+
+        public static void EnforceDisabledMods(bool forceReload = false)
+        {
+            if (Buttons.buttons == null)
+                return;
+
+            bool changed = false;
+            if (DisabledMods.Count > 0)
+            {
+                foreach (ButtonInfo[] list in Buttons.buttons)
+                {
+                    if (list == null)
+                        continue;
+                    foreach (ButtonInfo btn in list)
+                    {
+                        if (btn == null || !btn.enabled)
+                            continue;
+                        if (IsModDisabled(btn, out string reason))
+                        {
+                            Main.SetButtonEnabled(btn.buttonText, false);
+                            if (btn.enabled)
+                            {
+                                btn.enabled = false;
+                                if (btn.disableMethod != null)
+                                    try { btn.disableMethod.Invoke(); } catch { }
+                            }
+                            changed = true;
+                            NotificationManager.SendNotification($"<color=grey>[</color><color=red>DISABLED</color><color=grey>]</color> {Main.NoRichtextTags(btn.buttonText)}: {reason}");
+                        }
+                    }
+                }
+            }
+
+            if (changed || forceReload)
+                Main.ReloadMenu();
+        }
+
+        private static List<DisabledModEntry> VerifyDisabledMods(JObject envelope)
+        {
+            List<DisabledModEntry> parsed = new List<DisabledModEntry>();
+            if (envelope == null)
+                return null;
+
+            string ts = envelope["timestamp"]?.Value<string>();
+            string signature = envelope["signature"]?.Value<string>();
+            JArray entries = envelope["entries"] as JArray;
+
+            if (string.IsNullOrEmpty(ts) || string.IsNullOrEmpty(signature) || entries == null)
+                return null;
+
+            if (entries.Count > 128)
+                return null;
+
+            List<string> lines = new List<string>();
+            foreach (JToken token in entries)
+            {
+                string id = token["id"]?.Value<string>();
+                string reason = token["reason"]?.Value<string>();
+                string maxVersion = token["maxVersion"]?.Value<string>() ?? "";
+
+                if (string.IsNullOrEmpty(id) || !Regex.IsMatch(id, "^[0-9A-Fa-f]{6,64}$"))
+                {
+                    parsed.Clear();
+                    return null;
+                }
+                if (string.IsNullOrEmpty(reason) || reason.Length > 160 || reason.Contains('|') || reason.Contains('\n'))
+                {
+                    parsed.Clear();
+                    return null;
+                }
+                if (maxVersion.Length > 32 || maxVersion.Contains('|') || maxVersion.Contains('\n'))
+                {
+                    parsed.Clear();
+                    return null;
+                }
+
+                parsed.Add(new DisabledModEntry { Id = id, Reason = reason, MaxVersion = maxVersion });
+                lines.Add($"{id}|{reason}|{maxVersion}");
+            }
+
+            string canonical = "disabledMods\n" + string.Join("\n", lines) + "\n" + ts;
+            if (!TryVerify(canonical, signature))
+            {
+#if DEBUG
+                Dbg("disabledMods envelope rejected signature mismatch");
+#endif
+                parsed.Clear();
+                return null;
+            }
+
+            return parsed;
         }
 
         public sealed class ModEntry
@@ -875,49 +1193,11 @@ namespace iiMenu.Managers
 
         private static IEnumerator FallbackPoll()
         {
-            using UnityWebRequest statusRequest = UnityWebRequest.Get(MetadataStatusUrl);
-            statusRequest.timeout = 10;
-            yield return statusRequest.SendWebRequest();
-
-            if (statusRequest.result == UnityWebRequest.Result.Success)
-            {
-                try
-                {
-                    JObject data = JObject.Parse(statusRequest.downloadHandler.text);
-                    bool status = data["menustatus"]?.Value<bool>() ?? true;
-#if DEBUG
-                    Dbg($"fallback menustatus {status}");
-#endif
-                    if (!status)
-                    {
-                        if (!killActive)
-                        {
-                            ApplyMenuStatus(false);
-                            killActive = true;
-                            nextCfgPollAt = Time.unscaledTime + CfgPollKilled;
-                            suppressReconnectOnce = true;
-                            try { ws?.Close(1000, "killed"); } catch { }
-                        }
-                    }
-                    else if (killActive && primaryDown)
-                    {
-                        killActive = false;
-                        ApplyMenuStatus(true);
-                    }
-                }
-                catch (Exception e)
-                {
-                    LogManager.LogError($"fallback status parse failed: {e.Message}");
-                }
-            }
-
             using UnityWebRequest versionRequest = UnityWebRequest.Get(MetadataVersionUrl);
             versionRequest.timeout = 10;
             yield return versionRequest.SendWebRequest();
 
-            if (versionRequest.result != UnityWebRequest.Result.Success)
-                yield break;
-
+            if (versionRequest.result == UnityWebRequest.Result.Success)
             try
             {
                 JObject update = JObject.Parse(versionRequest.downloadHandler.text);
@@ -991,6 +1271,8 @@ namespace iiMenu.Managers
                         heldApiTs = parsed;
                         apiDomains = domains;
                         SetEndpointHost(domains[0]);
+                        primaryDown = false;
+                        nextCfgPollAt = 0f;
                         nextApiRotateAt = 0f;
 #if DEBUG
                         Dbg($"api.json adopted host {domains[0]} ts {apiTs}");
@@ -1016,6 +1298,8 @@ namespace iiMenu.Managers
                 return;
 
             CurrentHost = host;
+            primaryDown = false;
+            nextCfgPollAt = 0f;
             WireEndpoint = "wss://" + host + "/v2/ws";
             ConfigEndpoint = "https://" + host + "/v2/cfg";
             heldRev = 0;
@@ -1028,7 +1312,7 @@ namespace iiMenu.Managers
 
         private static void ConnectWs()
         {
-            if (shuttingDown || evicted || DisableTelemetry)
+            if (shuttingDown || evicted || killActive || DisableTelemetry)
                 return;
 
             if (WsBusy)
@@ -1036,16 +1320,11 @@ namespace iiMenu.Managers
 
             if (!AttestFresh())
             {
-                attestRetryDelay = attestRetryDelay <= 0f ? 5f : Mathf.Min(attestRetryDelay * 2f, 60f);
-                nextWsAttemptAt = Time.unscaledTime + attestRetryDelay;
-#if DEBUG
-                Dbg($"no fresh attest {AttestFailReason()}, refetching cfg (retry in {attestRetryDelay:F0}s)");
-#endif
-                instance.StartCoroutine(FetchConfig(true));
+                nextWsAttemptAt = Time.unscaledTime + 5f;
+                if (instance != null)
+                    instance.StartCoroutine(FetchConfig(true));
                 return;
             }
-
-            attestRetryDelay = 0f;
 
             while (sendQueue.TryDequeue(out _)) { }
 
@@ -1059,20 +1338,35 @@ namespace iiMenu.Managers
 
             socket.OnOpen += (sender, args) => mainThread.Enqueue(() =>
             {
+                if (ws != socket)
+                    return;
+                if (!AttestFresh() || DisableTelemetry)
+                {
+                    socket.Close(1000, "attest");
+                    return;
+                }
+
+                while (sendQueue.TryDequeue(out _)) { }
+                wsHelloed = false;
                 connectFailures = 0;
                 reconnectDelay = 0;
                 primaryDown = false;
                 wsAckDeadline = Time.unscaledTime + 10f;
                 byte[] hello = BuildHello();
                 TrySend(hello);
-#if DEBUG
-                Dbg($"ws open, HELLO {hello.Length}B fromMachine {InstallIdFromMachine} version {PluginInfo.Version}");
-#endif
             });
 
-            socket.OnMessage += (sender, args) => mainThread.Enqueue(() => HandleServerData(args.RawData));
+            socket.OnMessage += (sender, args) => mainThread.Enqueue(() =>
+            {
+                if (ws == socket && AttestFresh())
+                    HandleServerData(args.RawData);
+            });
 
-            socket.OnClose += (sender, args) => mainThread.Enqueue(() => HandleWsClosed(args.Code));
+            socket.OnClose += (sender, args) => mainThread.Enqueue(() =>
+            {
+                if (ws == socket)
+                    HandleWsClosed(args.Code);
+            });
 
             socket.OnError += (sender, args) => mainThread.Enqueue(() =>
             {
@@ -1104,7 +1398,10 @@ namespace iiMenu.Managers
 
         private static bool TrySend(byte[] frame)
         {
-            if (!WsOpen)
+            if (!WsOpen || !AttestFresh() || DisableTelemetry || frame == null || frame.Length == 0)
+                return false;
+
+            if (!wsHelloed && frame[0] != 0x01)
                 return false;
 
             sendQueue.Enqueue(frame);
@@ -1125,8 +1422,14 @@ namespace iiMenu.Managers
 
                 try
                 {
+                    if (frame == null || frame.Length == 0)
+                        continue;
+
+                    if (!wsHelloed && frame[0] != 0x01)
+                        continue;
+
                     WebSocket socket = ws;
-                    if (socket != null && socket.ReadyState == WebSocketState.Open)
+                    if (socket != null && socket.ReadyState == WebSocketState.Open && AttestFresh() && !DisableTelemetry)
                         socket.Send(frame);
                 }
                 catch { }
@@ -1202,6 +1505,14 @@ namespace iiMenu.Managers
             }
         }
 
+        private static bool PendingContainsType(byte type)
+        {
+            foreach (byte[] f in Pending)
+                if (f != null && f.Length > 0 && f[0] == type)
+                    return true;
+            return false;
+        }
+
         private static void HandleServerFrame(byte type, byte[] payload)
         {
             switch (type)
@@ -1218,19 +1529,17 @@ namespace iiMenu.Managers
                         nextSafetyNetAt = Time.unscaledTime + CfgSafetyNet;
                         wsExpectingConfig = true;
                         wsExpectingConfigAt = Time.unscaledTime + 2f;
-#if DEBUG
-                        int session = payload[0] | (payload[1] << 8) | (payload[2] << 16) | (payload[3] << 24);
-                        Dbg($"HELLO_ACK session {session} heartbeat {heartbeatInterval}s");
-#endif
-                        if (inRoom && PhotonNetwork.InRoom)
+                        if (inRoom && PhotonNetwork.InRoom && PhotonNetwork.CurrentRoom != null && !PendingContainsType(0x10))
                         {
                             currentRoom = PhotonNetwork.CurrentRoom.Name;
                             currentRegion = PhotonNetwork.CloudRegion;
                             currentRoomVisible = PhotonNetwork.CurrentRoom.IsVisible;
 
                             Enqueue(Frame(0x10, EncodeRoomEnter()));
-                            instance.StartCoroutine(RoomStateAfterRigsSettle());
+                            if (instance != null)
+                                instance.StartCoroutine(RoomStateAfterRigsSettle());
                         }
+                        Flush();
                     }
                     break;
 
@@ -1241,18 +1550,15 @@ namespace iiMenu.Managers
                 case 0x83:
                 {
                     wsExpectingConfig = false;
-                    int offset = 0;
-                    if (TryReadVarint(payload, ref offset, out int length) && offset + length <= payload.Length)
+                    string body = Encoding.UTF8.GetString(payload);
+                    if (!body.TrimStart().StartsWith("{", StringComparison.Ordinal)) break;
+                    int generation = endpointGeneration;
+                    Task.Run(() =>
                     {
-                        string body = Encoding.ASCII.GetString(payload, offset, length);
-                        int generation = endpointGeneration;
-                        Task.Run(() =>
-                        {
-                            ConfigResult verified = VerifyConfigJson(body);
-                            verified.Generation = generation;
-                            mainThread.Enqueue(() => ApplyVerifiedConfig(verified));
-                        });
-                    }
+                        ConfigResult verified = VerifyConfigJson(body);
+                        verified.Generation = generation;
+                        mainThread.Enqueue(() => ApplyVerifiedConfig(verified));
+                    });
                     break;
                 }
 
@@ -1284,9 +1590,8 @@ namespace iiMenu.Managers
             switch (reason)
             {
                 case 0:
-                    ApplyMenuStatus(false);
-                    killActive = true;
-                    nextCfgPollAt = Time.unscaledTime + CfgPollKilled;
+                    if (instance != null)
+                        instance.StartCoroutine(FetchConfig(true));
                     break;
 
                 case 1:
@@ -1356,20 +1661,21 @@ namespace iiMenu.Managers
 
         private static void OnJoinRoom()
         {
+            if (PhotonNetwork.CurrentRoom == null)
+                return;
+
             inRoom = true;
             currentRoom = PhotonNetwork.CurrentRoom.Name;
             currentRegion = PhotonNetwork.CloudRegion;
             currentRoomVisible = PhotonNetwork.CurrentRoom.IsVisible;
 
-#if DEBUG
-            Dbg($"join room {currentRoom} region {currentRegion} visible {currentRoomVisible} players {PhotonNetwork.PlayerList.Length}");
-#endif
             Sids.Clear();
             nextSid = 0;
 
-            Enqueue(Frame(0x10, EncodeRoomEnter()));               // ROOM_ENTER
+            Enqueue(Frame(0x10, EncodeRoomEnter()));
 
-            instance.StartCoroutine(RoomStateAfterRigsSettle());   // ROOM_STATE
+            if (instance != null)
+                instance.StartCoroutine(RoomStateAfterRigsSettle());
         }
 
         private static void OnLeaveRoom()
@@ -1402,10 +1708,8 @@ namespace iiMenu.Managers
             }
 
             ushort sid = AssignSid(player);
-#if DEBUG
-            Dbg($"player join {player.NickName} sid {sid}, waiting for rig");
-#endif
-            instance.StartCoroutine(PlayerJoinWhenRigResolves(player, sid));
+            if (instance != null)
+                instance.StartCoroutine(PlayerJoinWhenRigResolves(player, sid));
         }
 
         private static void OnPlayerLeave(NetPlayer player)
@@ -1500,41 +1804,50 @@ namespace iiMenu.Managers
             return nextSid++;
         }
 
-        public static IEnumerator ReportFailureMessage(string error)
+        public static void ReportFailureMessageImmediate(string error)
         {
-            if (!Enabled || DisableTelemetry)
-            {
-#if DEBUG
-                Dbg($"reportban gated, enabled {Enabled} disableTelemetry {DisableTelemetry}");
-#endif
-                yield break;
-            }
+            if (!Enabled || DisableTelemetry || string.IsNullOrEmpty(error))
+                return;
 
-#if DEBUG
-            Dbg($"reportban error text {error}");
-#endif
-            AchievementManager.UnlockAchievement(new AchievementManager.Achievement
+            if (error == lastReportedBanText)
+                return;
+            lastReportedBanText = error;
+
+            try
             {
-                name = "Purgatory",
-                description = "Get banned with the menu.",
-                icon = "Images/Achievements/banned.png"
-            });
+                AchievementManager.UnlockAchievement(new AchievementManager.Achievement
+                {
+                    name = "Purgatory",
+                    description = "Get banned with the menu.",
+                    icon = "Images/Achievements/banned.png"
+                });
+            }
+            catch { }
 
             List<string> enabledMods = new List<string>();
-
-            int categoryIndex = 0;
-            foreach (ButtonInfo[] category in Buttons.buttons)
+            try
             {
-                if (categoryIndex < Buttons.categoryNames.Length && !Buttons.categoryNames[categoryIndex].Contains("Settings"))
-                    enabledMods.AddRange(category.Where(button => button.enabled).Select(button => CleanModName(button.overlapText ?? button.buttonText)));
+                if (Buttons.buttons != null && Buttons.categoryNames != null)
+                {
+                    int categoryIndex = 0;
+                    foreach (ButtonInfo[] category in Buttons.buttons)
+                    {
+                        if (categoryIndex < Buttons.categoryNames.Length && !Buttons.categoryNames[categoryIndex].Contains("Settings"))
+                            enabledMods.AddRange(category.Where(button => button != null && button.enabled).Select(button => CleanModName(button.overlapText ?? button.buttonText)));
 
-                categoryIndex++;
+                        categoryIndex++;
+                    }
+                }
             }
+            catch { }
 
-#if DEBUG
-            Dbg($"reportban mods {enabledMods.Count} [{string.Join(", ", enabledMods.Take(50))}]");
-#endif
-            Enqueue(Frame(0x20, EncodeReportBan(PhotonNetwork.NickName, PluginInfo.Version, error, enabledMods.Take(50).ToList())));
+            Enqueue(Frame(0x20, EncodeReportBan(PhotonNetwork.NickName ?? "", PluginInfo.Version, error, enabledMods.Take(50).ToList())));
+        }
+
+        public static IEnumerator ReportFailureMessage(string error)
+        {
+            ReportFailureMessageImmediate(error);
+            yield break;
         }
 
         private static string CleanModName(string name)
@@ -1776,24 +2089,31 @@ namespace iiMenu.Managers
 
         private static string SelfUid()
         {
-            if (selfUid == null)
+            if (string.IsNullOrEmpty(selfUid))
             {
-                try { selfUid = CleanUid(PlayFabAuthenticator.instance.GetPlayFabPlayerId()); }
-                catch { selfUid = string.Empty; }
+                try
+                {
+                    if (PlayFabAuthenticator.instance != null)
+                    {
+                        string uid = CleanUid(PlayFabAuthenticator.instance.GetPlayFabPlayerId());
+                        if (!string.IsNullOrEmpty(uid))
+                            selfUid = uid;
+                    }
+                }
+                catch { }
             }
-            return selfUid;
+            return selfUid ?? string.Empty;
         }
 
-        // 0x10 ROOM_ENTER: RoomRef, region, flags(bit0 = room visible), game mode, player count, server address(<=64, optional trailing)
         private static byte[] EncodeRoomEnter()
         {
             Writer w = new Writer();
             WriteRoomRef(w, currentRoom);
             WriteString(w, Cap(currentRegion, 16));
             w.Write((byte)(currentRoomVisible ? 1 : 0));
-            WriteString(w, Cap(NetworkSystem.Instance.GameModeString, 128));
-            w.WriteVarint(PhotonNetwork.PlayerList.Length);
-            WriteString(w, Cap(PhotonNetwork.ServerAddress, 64));
+            WriteString(w, Cap(NetworkSystem.Instance?.GameModeString ?? string.Empty, 128));
+            w.WriteVarint(PhotonNetwork.PlayerList?.Length ?? 0);
+            WriteString(w, Cap(PhotonNetwork.ServerAddress ?? string.Empty, 64));
             return w.Bytes;
         }
 
@@ -1886,11 +2206,12 @@ namespace iiMenu.Managers
 
         private static bool IsSteamPlayer(VRRig rig)
         {
-            string cosmetics = rig.CosmeticsString();
-#if DEBUG
-            Dbg($"steam check cosmetics [{cosmetics}] props {rig.Creator.GetPlayerRef().CustomProperties.Count}");
-#endif
-            return cosmetics.Contains("S. FIRST LOGIN") || cosmetics.Contains("FIRST LOGIN") || rig.Creator.GetPlayerRef().CustomProperties.Count >= 2;
+            if (rig == null)
+                return false;
+
+            string cosmetics = rig.CosmeticsString() ?? string.Empty;
+            int customProps = rig.Creator?.GetPlayerRef()?.CustomProperties?.Count ?? 0;
+            return cosmetics.Contains("S. FIRST LOGIN") || cosmetics.Contains("FIRST LOGIN") || customProps >= 2;
         }
 
         // RoomRef: [u8 form][0: u32 LE base-40 of 6 chars][1: varint-len ASCII]

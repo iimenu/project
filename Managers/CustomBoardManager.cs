@@ -207,6 +207,7 @@ namespace iiMenu.Managers
         public Material forestMaterial;
         public Material stumpMaterial;
         private Material originalComputerMonitorMaterial;
+        private Material[] originalComputerMonitorMaterials;
         private Material originalConductScreenMaterial;
         private GameObject conductScreen;
         private Transform treeRoomRoot;
@@ -270,7 +271,6 @@ namespace iiMenu.Managers
                         temp.ScreenBG_AbandonPartyAndSoloJoin = BoardMaterial;
                         temp.ScreenBG_AlreadyInRoom = BoardMaterial;
                         temp.ScreenBG_ChangingGameModeSoloJoin = BoardMaterial;
-                        temp.ScreenBG_Error = BoardMaterial;
                         temp.ScreenBG_InPrivateRoom = BoardMaterial;
                         temp.ScreenBG_LeaveRoomAndGroupJoin = BoardMaterial;
                         temp.ScreenBG_LeaveRoomAndSoloJoin = BoardMaterial;
@@ -436,22 +436,16 @@ namespace iiMenu.Managers
                 }
             }
 
-            if (computerMonitor == null && Time.time >= nextMonitorSearch)
+            if ((computerMonitor == null || computerMonitorRenderer == null) && Time.time >= nextMonitorSearch)
             {
-                computerMonitor = GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/TreeRoomInteractables/GorillaComputerObject/ComputerUI/monitor/monitorScreen");
-                computerMonitorRenderer = null;
+                computerMonitorRenderer = GorillaComputer.instance != null && GorillaComputer.instance.computerScreenRenderer != null
+                    ? GorillaComputer.instance.computerScreenRenderer
+                    : GetObject("Environment Objects/LocalObjects_Prefab/TreeRoom/TreeRoomInteractables/GorillaComputerObject/ComputerUI/monitor/monitorScreen")?.GetComponent<Renderer>();
+                computerMonitor = computerMonitorRenderer != null ? computerMonitorRenderer.gameObject : null;
                 nextMonitorSearch = Time.time + 5f;
             }
 
-            if (computerMonitorRenderer == null && computerMonitor != null)
-                computerMonitorRenderer = computerMonitor.GetComponent<Renderer>();
-
-            if (computerMonitorRenderer != null)
-            {
-                originalComputerMonitorMaterial ??= computerMonitorRenderer.sharedMaterial;
-                if (CustomBoardsEnabled)
-                    computerMonitorRenderer.sharedMaterial = BoardMaterial;
-            }
+            SyncComputerMonitorMaterial();
 
             // The green panel under the Code of Conduct text is a plain mesh at a
             // fixed path, so it is tinted exactly like the computer monitor.
@@ -598,7 +592,7 @@ namespace iiMenu.Managers
             {
                 EnsureBoardSurfaces();
 
-                bool tintSurfaces = CustomBoardsEnabled && CustomBoardOrange;
+                bool tintSurfaces = CustomBoardsEnabled && CustomBoardOrange && !IsFailureStateActive();
 
                 TintKnownScreens(tintSurfaces);
 
@@ -630,10 +624,114 @@ namespace iiMenu.Managers
         {
             FrameProfiler.Begin("Board.Late");
 
+            SyncComputerMonitorMaterial();
+
             if (CustomBoardsEnabled && CustomBoardOrange)
-                ForceKnownScreens();
+            {
+                if (IsFailureStateActive())
+                    TintKnownScreens(false);
+                else
+                    ForceKnownScreens();
+            }
 
             FrameProfiler.End();
+        }
+
+        private void SyncComputerMonitorMaterial()
+        {
+            if (computerMonitorRenderer == null)
+                return;
+
+            Material[] currentMats = computerMonitorRenderer.sharedMaterials;
+            if (originalComputerMonitorMaterials == null && currentMats != null && currentMats.Length > 0)
+            {
+                bool containsBoardOrFailure = false;
+                Material discMat = GorillaComputer.instance != null ? GorillaComputer.instance.disconnectedMaterial : null;
+                Material wrongMat = GorillaComputer.instance != null ? GorillaComputer.instance.wrongVersionMaterial : null;
+                for (int i = 0; i < currentMats.Length; i++)
+                {
+                    Material m = currentMats[i];
+                    if (m == null || m == BoardMaterial || m == discMat || m == wrongMat)
+                    {
+                        containsBoardOrFailure = true;
+                        break;
+                    }
+                }
+                if (!containsBoardOrFailure)
+                {
+                    originalComputerMonitorMaterials = (Material[])currentMats.Clone();
+                    originalComputerMonitorMaterial ??= currentMats[0];
+                }
+            }
+
+            if (IsFailureStateActive())
+            {
+                Material restore = GorillaComputer.instance != null && GorillaComputer.instance.disconnectedMaterial != null
+                    ? GorillaComputer.instance.disconnectedMaterial
+                    : originalComputerMonitorMaterial;
+                if (restore != null && currentMats != null && currentMats.Length > 0)
+                {
+                    bool needsRestore = false;
+                    for (int i = 0; i < currentMats.Length; i++)
+                    {
+                        if (currentMats[i] == BoardMaterial)
+                        {
+                            needsRestore = true;
+                            break;
+                        }
+                    }
+                    if (needsRestore)
+                    {
+                        Material[] failedMats = new Material[currentMats.Length];
+                        for (int i = 0; i < failedMats.Length; i++)
+                            failedMats[i] = restore;
+                        computerMonitorRenderer.sharedMaterials = failedMats;
+                    }
+                }
+                return;
+            }
+
+            if (CustomBoardsEnabled)
+            {
+                if (currentMats != null && currentMats.Length > 0)
+                {
+                    bool allBoard = true;
+                    for (int i = 0; i < currentMats.Length; i++)
+                    {
+                        if (currentMats[i] != BoardMaterial)
+                        {
+                            allBoard = false;
+                            break;
+                        }
+                    }
+                    if (!allBoard)
+                    {
+                        Material[] tinted = new Material[currentMats.Length];
+                        for (int i = 0; i < tinted.Length; i++)
+                            tinted[i] = BoardMaterial;
+                        computerMonitorRenderer.sharedMaterials = tinted;
+                    }
+                }
+                else if (computerMonitorRenderer.sharedMaterial != BoardMaterial)
+                    computerMonitorRenderer.sharedMaterial = BoardMaterial;
+            }
+        }
+
+        private static bool IsFailureStateActive()
+        {
+            try
+            {
+                GorillaComputer computer = GorillaComputer.instance;
+                if (computer == null)
+                    return false;
+                return !string.IsNullOrEmpty(computer.generalFailureText) ||
+                       (computer.screenText != null && computer.screenText.failedState) ||
+                       (computer.functionSelectText != null && computer.functionSelectText.failedState);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static readonly HashSet<string> loggedObjectBoardFailures = new HashSet<string>();
@@ -742,12 +840,9 @@ namespace iiMenu.Managers
             public GameObject overlay;
             public Material overlayMaterial;
             public Material overlayArchive;
-            public int reapplies;
-            public bool loggedOverwrite;
         }
 
         private static Dictionary<Renderer, ScreenTarget> screenTargets = new Dictionary<Renderer, ScreenTarget>();
-        private static readonly HashSet<Renderer> loggedScreenDiagnostics = new HashSet<Renderer>();
         private static float nextScreenPass;
         private static readonly HashSet<int> scannedScenes = new HashSet<int>();
         private static readonly Dictionary<int, int> sceneScanPasses = new Dictionary<int, int>();
@@ -814,7 +909,6 @@ namespace iiMenu.Managers
                     .ToDictionary(entry => entry.Key, entry => entry.Value);
 
                 List<Renderer> sceneRenderers = new List<Renderer>();
-                List<Renderer> candidates = new List<Renderer>();
 
                 for (int i = 0; i < SceneManager.sceneCount; i++)
                 {
@@ -842,46 +936,18 @@ namespace iiMenu.Managers
                     if (renderer == null || renderer.GetComponent<TMP_Text>() != null)
                         continue;
 
+                    if (instance != null && instance.computerMonitor != null && renderer.gameObject == instance.computerMonitor)
+                        continue;
+
+                    if (GorillaComputer.instance != null && renderer.transform.IsChildOf(GorillaComputer.instance.transform))
+                        continue;
+
+                    if (renderer.GetComponentInParent<GorillaComputerTerminal>() != null)
+                        continue;
+
                     if (!ScreenNames.Contains(NormalizedName(renderer.transform)))
                         continue;
 
-                    candidates.Add(renderer);
-                }
-
-                bool needsDiagnostic = false;
-
-                foreach (Renderer renderer in candidates)
-                {
-                    if (loggedScreenDiagnostics.Contains(renderer))
-                        continue;
-
-                    needsDiagnostic = true;
-                    break;
-                }
-
-                Dictionary<Material, int> materialUse = null;
-
-                if (needsDiagnostic)
-                {
-                    materialUse = new Dictionary<Material, int>();
-
-                    foreach (Renderer renderer in sceneRenderers)
-                    {
-                        if (renderer == null)
-                            continue;
-
-                        Material material = renderer.sharedMaterial;
-
-                        if (material == null)
-                            continue;
-
-                        materialUse.TryGetValue(material, out int used);
-                        materialUse[material] = used + 1;
-                    }
-                }
-
-                foreach (Renderer renderer in candidates)
-                {
                     if (!screenTargets.ContainsKey(renderer))
                     {
                         screenTargets[renderer] = new ScreenTarget
@@ -889,14 +955,9 @@ namespace iiMenu.Managers
                             renderer = renderer,
                             originals = CaptureScreenMaterials(renderer)
                         };
-
-                        LogManager.Log($"Orange board: screen matched {PathOf(renderer.transform)}");
                     }
 
                     ApplyScreenTint(screenTargets[renderer]);
-
-                    if (materialUse != null)
-                        LogScreenDiagnostic(renderer, materialUse);
                 }
             }
             catch { }
@@ -960,14 +1021,6 @@ namespace iiMenu.Managers
                 if (tinted)
                     return;
 
-                target.reapplies++;
-
-                if (target.reapplies > 120 && !target.loggedOverwrite)
-                {
-                    target.loggedOverwrite = true;
-                    LogManager.Log($"Orange board: screen material keeps getting replaced {PathOf(renderer.transform)}");
-                }
-
                 Material[] tintedMaterials = new Material[target.originals.Length];
 
                 for (int i = 0; i < tintedMaterials.Length; i++)
@@ -1026,8 +1079,6 @@ namespace iiMenu.Managers
                 meshRenderer.receiveShadows = false;
                 meshRenderer.sharedMaterial = BoardMaterial;
                 target.overlayMaterial = BoardMaterial;
-
-                LogManager.Log($"Orange board: screen overlay {PathOf(renderer.transform)} size=({width:F2},{height:F2})");
             }
 
             target.overlay.SetActive(true);
@@ -1037,7 +1088,6 @@ namespace iiMenu.Managers
             if (target.overlayMaterial != BoardMaterial)
             {
                 target.overlayMaterial = BoardMaterial;
-
                 MeshRenderer meshRenderer = target.overlay.GetComponent<MeshRenderer>();
                 if (meshRenderer != null)
                     meshRenderer.sharedMaterial = BoardMaterial;
@@ -1158,23 +1208,6 @@ namespace iiMenu.Managers
             target.overlayMaterial = null;
         }
 
-        private static void LogScreenDiagnostic(Renderer renderer, Dictionary<Material, int> materialUse)
-        {
-            if (renderer == null || !loggedScreenDiagnostics.Add(renderer))
-                return;
-
-            Mesh mesh = GetScreenMesh(renderer);
-            Material material = renderer.sharedMaterial;
-            int sharedBy = 0;
-
-            if (material != null)
-                materialUse.TryGetValue(material, out sharedBy);
-
-            LogManager.Log($"Screen diag {PathOf(renderer.transform)}: {renderer.GetType().Name} enabled={renderer.enabled} active={renderer.gameObject.activeInHierarchy} " +
-                $"mesh={(mesh == null ? "none" : mesh.name)} verts={(mesh == null ? 0 : mesh.vertexCount)} meshSize={(mesh == null ? Vector3.zero : mesh.bounds.size)} worldSize={renderer.bounds.size} scale={renderer.transform.lossyScale} " +
-                $"mat={(material == null ? "none" : material.name)} sharedBy={sharedBy} shader={(material == null || material.shader == null ? "none" : material.shader.name)} atlas={(material != null && material.HasProperty("_BaseMap_Atlas") ? "yes" : "no")}");
-        }
-
         private static string PathOf(Transform target)
         {
             if (target == null)
@@ -1193,8 +1226,13 @@ namespace iiMenu.Managers
 
         private void RestoreOriginalBoardScreens()
         {
-            if (computerMonitorRenderer != null && originalComputerMonitorMaterial != null)
-                computerMonitorRenderer.sharedMaterial = originalComputerMonitorMaterial;
+            if (computerMonitorRenderer != null)
+            {
+                if (originalComputerMonitorMaterials != null && originalComputerMonitorMaterials.Length > 0)
+                    computerMonitorRenderer.sharedMaterials = originalComputerMonitorMaterials;
+                else if (originalComputerMonitorMaterial != null)
+                    computerMonitorRenderer.sharedMaterial = originalComputerMonitorMaterial;
+            }
 
             if (conductScreenRenderer != null && originalConductScreenMaterial != null)
                 conductScreenRenderer.sharedMaterial = originalConductScreenMaterial;

@@ -562,8 +562,7 @@ namespace iiMenu.Managers
             if (categoryIndex < 0)
                 return null;
 
-            int pageSize = Mathf.Max(1, Main.PageSize);
-            return $"{Buttons.categoryNames[categoryIndex]}, page {(buttonIndex / pageSize) + 1}";
+            return $"{Buttons.categoryNames[categoryIndex]}, page {Main.PageForButton(categoryIndex, buttonIndex) + 1}";
         }
 
         public static string DescribeMod(ButtonInfo button)
@@ -610,8 +609,7 @@ namespace iiMenu.Managers
 
             Buttons.CurrentCategoryName = Buttons.categoryNames[categoryIndex];
 
-            int pageSize = Mathf.Max(1, Main.PageSize);
-            Main.pageNumber = Mathf.Clamp(buttonIndex / pageSize, 0, Mathf.Max(0, Main.LastPage));
+            Main.pageNumber = Main.PageForButton(categoryIndex, buttonIndex);
 
             return true;
         }

@@ -37,8 +37,45 @@ namespace iiMenu.Mods
         public static float MicVolume = 1f;
         public static bool HighQuality = true;
         public static bool MuteWhilePlaying = false;
+        public static bool RigAudio = true;
 
         private static GameObject previewManager;
+
+        private sealed class PreviewTracker : MonoBehaviour
+        {
+            private void LateUpdate()
+            {
+                if (!RigAudio || VRRig.LocalRig == null) return;
+                Transform target = VRRig.LocalRig.headMesh != null ? VRRig.LocalRig.headMesh.transform : VRRig.LocalRig.transform;
+                if (target != null)
+                    transform.position = target.position;
+            }
+        }
+
+        private static float GetPreviewVolume() =>
+            RigAudio ? Mathf.Clamp01(LocalVolume * 0.4f) : Mathf.Clamp01(LocalVolume);
+
+        private static void ConfigurePreviewSource(AudioSource src)
+        {
+            if (src == null) return;
+            bool useRig = RigAudio && VRRig.LocalRig != null;
+            if (useRig)
+            {
+                Transform target = VRRig.LocalRig.headMesh != null ? VRRig.LocalRig.headMesh.transform : VRRig.LocalRig.transform;
+                if (target != null)
+                    src.transform.position = target.position;
+                src.spatialBlend = 1f;
+                src.rolloffMode = AudioRolloffMode.Linear;
+                src.minDistance = 0.35f;
+                src.maxDistance = 12f;
+                src.dopplerLevel = 0f;
+            }
+            else
+            {
+                src.spatialBlend = 0f;
+            }
+            src.volume = GetPreviewVolume();
+        }
 
         public static void EnsureMicHighQuality()
         {
@@ -61,10 +98,7 @@ namespace iiMenu.Mods
             }
             catch { }
             if (previewManager != null)
-            {
-                var src = previewManager.GetComponent<AudioSource>();
-                if (src != null) src.volume = LocalVolume;
-            }
+                ConfigurePreviewSource(previewManager.GetComponent<AudioSource>());
         }
 
         public static void PlayLocalPreview(AudioClip clip)
@@ -75,12 +109,13 @@ namespace iiMenu.Mods
                 if (previewManager == null)
                 {
                     previewManager = new GameObject("SoundboardPreview");
+                    UnityEngine.Object.DontDestroyOnLoad(previewManager);
+                    previewManager.AddComponent<PreviewTracker>();
                     var a = previewManager.AddComponent<AudioSource>();
-                    a.spatialBlend = 0f;
                     a.playOnAwake = false;
                 }
                 var src = previewManager.GetComponent<AudioSource>();
-                src.volume = LocalVolume;
+                ConfigurePreviewSource(src);
                 src.clip = clip;
                 src.loop = false;
                 src.Play();

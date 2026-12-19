@@ -40,11 +40,21 @@ namespace iiMenu.Managers
             set => _achievements = value;
         }
 
+        private static int whatIsThisTaps;
+
         public static void EnterAchievementTab()
         {
             int achievementCount = Achievements.Count;
 
             List<ButtonInfo> achievementButtons = new List<ButtonInfo> { new ButtonInfo { buttonText = "Exit Achievements", method = () => Buttons.CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page." } };
+
+            achievementButtons.Add(new ButtonInfo
+            {
+                buttonText = "What Is This?",
+                method = WhatIsThis,
+                isTogglable = false,
+                toolTip = "A mysterious button. Tap it a few times..."
+            });
             
             if (achievementCount <= 0)
                 achievementButtons.Add(
@@ -70,6 +80,20 @@ namespace iiMenu.Managers
 
             Buttons.buttons[Buttons.GetCategory("Achievements")] = achievementButtons.ToArray();
             Buttons.CurrentCategoryName = "Achievements";
+        }
+
+        private static void WhatIsThis()
+        {
+            whatIsThisTaps++;
+            if (whatIsThisTaps >= 3)
+            {
+                whatIsThisTaps = 0;
+                MenuStats.EnterStatsTab();
+            }
+            else
+            {
+                NotificationManager.SendNotification($"<color=grey>[</color><color=purple>EASTER EGG</color><color=grey>]</color> {3 - whatIsThisTaps} more tap{(3 - whatIsThisTaps == 1 ? "" : "s")}...");
+            }
         }
 
         public static bool HasAchievement(string name) =>

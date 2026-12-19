@@ -24,32 +24,19 @@ namespace iiMenu.Utilities
         private static AssetBundle assetBundle;
         private static void LoadAssetBundle()
         {
-            foreach (var bundle in AssetBundle.GetAllLoadedAssetBundles())
-            {
-                if (bundle != null && (bundle.Contains("UI") || bundle.name.ToLower().Contains("iimenu")))
-                {
-                    assetBundle = bundle;
-                    return;
-                }
-            }
             try
             {
-                Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"{PluginInfo.ClientResourcePath}.iimenu");
+                using Stream stream = typeof(AssetUtilities).Assembly.GetManifestResourceStream("iiMenu.Resources.Bundles.iimenu");
                 if (stream != null)
-                    assetBundle = AssetBundle.LoadFromStream(stream);
-                else
-                    LogManager.LogError("Failed to load assetbundle");
-            }
-            catch
-            {
-                foreach (var bundle in AssetBundle.GetAllLoadedAssetBundles())
                 {
-                    if (bundle != null && (bundle.Contains("UI") || bundle.name.ToLower().Contains("iimenu")))
-                    {
-                        assetBundle = bundle;
-                        break;
-                    }
+                    using MemoryStream bytes = new MemoryStream();
+                    stream.CopyTo(bytes);
+                    assetBundle = AssetBundle.LoadFromMemory(bytes.ToArray());
                 }
+            }
+            catch (System.Exception ex)
+            {
+                LogManager.LogError("Cannot load menu UI: " + ex.Message);
             }
         }
 
