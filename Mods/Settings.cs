@@ -845,6 +845,12 @@ namespace iiMenu.Mods
         }
         public static void UpdateMenu()
         {
+            if (Plugin.LoadedByLoader)
+            {
+                NotificationManager.SendNotification("Restart the game to apply the update.");
+                return;
+            }
+
             switch (SystemInfo.operatingSystemFamily)
             {
                 case OperatingSystemFamily.Windows:
@@ -980,68 +986,6 @@ exit";
                     Application.Quit();
                     break;
                 }
-                // unsupported slop
-                /*
-                case OperatingSystemFamily.Linux:
-                {
-                    string logoLines = "";
-                    foreach (string line in PluginInfo.Logo.Split(@"
-"))
-                        logoLines += Environment.NewLine + @"echo ""    " + line + @"""";
-                    string downloadUrl = string.IsNullOrEmpty(TelemetryClient.UpdateDownloadUrl)
-                        ? "https://github.com/iimenu/project/releases/latest/download/ii.Reborn.dll"
-                        : TelemetryClient.UpdateDownloadUrl;
-
-                    string updateScript = @"#!/bin/bash
-clear
-echo " + logoLines + @"
-echo
-echo ""Your menu is updating, please wait...""
-echo
-
-PLUGIN_PATH=""BepInEx/plugins""
-MENU_FILE=""""
-
-if ls ""$PLUGIN_PATH""/*iiMenu_AutoUpdater*.dll 1> /dev/null 2>&1; then
-    echo ""Auto-updater found. Restarting game...""
-else
-    for f in ""$PLUGIN_PATH""/ii*.dll; do
-        if [ -f ""$f"" ]; then
-            MENU_FILE=""$f""
-            break
-        fi
-    done
-
-    if [ -z ""$MENU_FILE"" ]; then
-        echo ""No menu file found, skipping update.""
-    else
-        echo ""Downloading latest release of ii Reborn...""
-        curl -L -o ""$MENU_FILE"" \
-        """ + downloadUrl + @"""
-    fi
-fi
-
-while pgrep -f ""GorillaTag.exe"" > /dev/null; do
-    sleep 1
-done
-
-echo ""Launching Gorilla Tag...""
-xdg-open ""steam://run/1533390""
-exit 0";
-
-                    string fileName = $"{PluginInfo.BaseDirectory}/UpdateScript.sh";
-                    File.WriteAllText(fileName, updateScript);
-                    Process.Start("chmod", $"+x \"{fileName}\"");
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "/bin/bash",
-                        Arguments = $"\"{fileName}\"",
-                        UseShellExecute = false
-                    });
-                    Application.Quit();
-                    break;
-                }
-                */
             }
         }
 

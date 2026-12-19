@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>iiMenu.Loader</AssemblyName>
+    <RootNamespace>iiMenu.Loader</RootNamespace>
+    <GameDir Condition="'$(GameDir)' == '' and '$(II_GAMEDIR)' != ''">$(II_GAMEDIR)</GameDir>
+    <SteamInstall Condition="'$(SteamInstall)' == ''">$(Registry:HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam@InstallPath)</SteamInstall>
+    <GameDir Condition="'$(GameDir)' == '' and Exists('$(SteamInstall)\steamapps\common\Gorilla Tag')">$(SteamInstall)\steamapps\common\Gorilla Tag</GameDir>
+    <GameRefs Condition="'$(GameRefs)' == '' and '$(GameDir)' != '' and Exists('$(GameDir)\Gorilla Tag_Data\Managed')">$(GameDir)\Gorilla Tag_Data\Managed</GameRefs>
+    <CoreRefs Condition="'$(CoreRefs)' == '' and '$(GameDir)' != '' and Exists('$(GameDir)\BepInEx\core')">$(GameDir)\BepInEx\core</CoreRefs>
+    <GameRefs Condition="'$(GameRefs)' == '' and Exists('$(MSBuildProjectDirectory)\..\References\Managed')">$(MSBuildProjectDirectory)\..\References\Managed</GameRefs>
+    <CoreRefs Condition="'$(CoreRefs)' == '' and Exists('$(MSBuildProjectDirectory)\..\References\core')">$(MSBuildProjectDirectory)\..\References\core</CoreRefs>
+  </PropertyGroup>
+  <Target Name="RequireGameRefs" BeforeTargets="BeforeBuild">
+    <Error Condition="'$(GameRefs)' == '' or !Exists('$(GameRefs)')" Text="Game references not found. Set GameDir, II_GAMEDIR, or GameRefs." />
+    <Error Condition="'$(CoreRefs)' == '' or !Exists('$(CoreRefs)')" Text="BepInEx references not found. Set GameDir, II_GAMEDIR, or CoreRefs." />
+  </Target>
+  <ItemGroup>
+    <Compile Include="../Managers/ManagedEcdsa.cs" Link="ManagedEcdsa.cs" />
+    <Reference Include="BepInEx"><HintPath>$(CoreRefs)/BepInEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Mono.Cecil"><HintPath>$(CoreRefs)/Mono.Cecil.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine"><HintPath>$(GameRefs)/UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameRefs)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UnityWebRequestModule"><HintPath>$(GameRefs)/UnityEngine.UnityWebRequestModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(GameRefs)/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(GameRefs)/UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Valve.Newtonsoft.Json"><HintPath>$(GameRefs)/Valve.Newtonsoft.Json.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>
