@@ -8,7 +8,7 @@
 		/// <summary>
 		/// The level of logging to apply to this logger.
 		/// </summary>
-		public LogLevel Level { get; set; }
+		public LogLevel Level { get; set; } = LogLevel.None;
 
         /// <summary>
         /// Informative log messages
