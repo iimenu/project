@@ -883,6 +883,22 @@ namespace iiMenu.Managers
                 throw new ArgumentException("Public key point is not on the P-256 curve");
         }
 
+        // Reject malformed and non-canonical DER encodings before parsing.
+        internal static bool IsCanonicalDerSignature(byte[] sig)
+        {
+            if (sig == null || sig.Length < 8 || sig.Length > 72 || sig[0] != 0x30 || sig[1] != sig.Length - 2) return false;
+            int pos = 2;
+            for (int i = 0; i < 2; i++)
+            {
+                if (pos + 2 > sig.Length || sig[pos++] != 0x02) return false;
+                int len = sig[pos++];
+                if (len < 1 || len > 33 || pos + len > sig.Length || (sig[pos] & 0x80) != 0) return false;
+                if (len > 1 && sig[pos] == 0 && (sig[pos + 1] & 0x80) == 0) return false;
+                if (len == 33 && sig[pos] != 0) return false;
+                pos += len;
+            }
+            return pos == sig.Length;
+        }
         public bool VerifyData(byte[] data, byte[] signature)
         {
             if (data == null)
@@ -902,6 +918,9 @@ namespace iiMenu.Managers
             }
             else
             {
+                if (!IsCanonicalDerSignature(signature))
+                    return false;
+
                 int offset = 0;
 
                 try
