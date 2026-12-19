@@ -119,7 +119,13 @@ namespace iiMenu.Managers
         private static float nextSafetyNetAt;
         private static int heldRev;
         private static int endpointGeneration;
-        private static bool cfgFetching;
+        private static ConfigFetch activeFetch;
+
+        private sealed class ConfigFetch
+        {
+            public int Generation;
+            public bool Full;
+        }
 
         private static bool attestOk;
         private static string attestDomain;
@@ -584,18 +590,24 @@ namespace iiMenu.Managers
 
         private static IEnumerator FetchConfig(bool full = false)
         {
-            if (cfgFetching)
+            while (activeFetch != null)
             {
-                while (cfgFetching)
+                ConfigFetch pending = activeFetch;
+                while (activeFetch == pending && !shuttingDown)
                     yield return null;
-                yield break;
+                if (shuttingDown || (pending.Generation == endpointGeneration && (pending.Full || !full)))
+                    yield break;
             }
 
-            cfgFetching = true;
+            if (shuttingDown)
+                yield break;
+
+            int generation = endpointGeneration;
+            int revision = !full && AttestFresh() && heldRev > 0 ? heldRev : 0;
+            activeFetch = new ConfigFetch { Generation = generation, Full = revision == 0 };
             try
             {
-                string url = !full && AttestFresh() && heldRev > 0 ? $"{ConfigEndpoint}?rev={heldRev}" : $"{ConfigEndpoint}?rev=0";
-                int generation = endpointGeneration;
+                string url = $"{ConfigEndpoint}?rev={revision}";
 
                 using UnityWebRequest request = UnityWebRequest.Get(url);
                 request.timeout = 10;
@@ -607,7 +619,7 @@ namespace iiMenu.Managers
                 bool reachable = request.result == UnityWebRequest.Result.Success && (request.responseCode == 200 || request.responseCode == 204);
                 if (!reachable)
                 {
-                    primaryDown = true;
+                    primaryDown = !WsOpen;
                     yield break;
                 }
 
@@ -627,7 +639,7 @@ namespace iiMenu.Managers
 
                 if (verification.IsFaulted || verification.IsCanceled)
                 {
-                    primaryDown = true;
+                    primaryDown = !WsOpen;
                     yield break;
                 }
 
@@ -637,7 +649,7 @@ namespace iiMenu.Managers
             }
             finally
             {
-                cfgFetching = false;
+                activeFetch = null;
             }
         }
 
