@@ -1233,7 +1233,13 @@ exit 0";
 
             Palette(themeType, out backgroundColor, out buttonColors, out textColors);
             if (themeType == 7)
-                Buttons.GetIndex("Thin Menu").enabled = thinMenu = true;
+                UseThinMenu();
+        }
+
+        private static void UseThinMenu()
+        {
+            thinMenu = true;
+            Buttons.GetIndex("Thick Menu").enabled = false;
         }
 
         internal static void ChooseTheme(int index)
@@ -1256,7 +1262,7 @@ exit 0";
             buttonColors = textColors = null;
             switch (themeType)
             {
-                case 1: // OG
+                case 1:
                     backgroundColor = new ExtGradient
                     {
                         colors = ExtGradient.GetSimpleGradient(new Color32(255, 128, 0, 128), new Color32(255, 102, 0, 128))
@@ -6615,7 +6621,7 @@ exit 0";
             {
                 foreach (ButtonInfo v in buttonlist)
                 {
-                    if (!v.detected && v.enabled && !RandomMods.Temporary(v) && !v.hideFromArraylist && v.buttonText != "Save Preferences")
+                    if (!v.detected && v.enabled && !Fun.IsRandomModTemporary(v) && !v.hideFromArraylist && v.buttonText != "Save Preferences")
                     {
                         if (enabledtext == "")
                             enabledtext += v.buttonText;
@@ -7436,6 +7442,184 @@ exit 0";
                 VRRig.LocalRig.rightHandPlayer.Stop();
                 PlayButtonSound();
             }
+        }
+
+        public static void LegitimatePreset()
+        {
+            string[] presetMods = {
+                "Joystick Menu",
+                "Disable Enabled GUI",
+                "Disable Board Colors",
+                "Disable Disconnect Button",
+                "Disable Page Buttons",
+                "Disable Search Button",
+                "Disable Return Button",
+                "Hidden on Camera",
+                "Hide Notifications on Camera",
+                "Hide Text on Camera",
+                "Disable FPS Counter",
+                "Fix Rig Colors",
+            };
+
+            UseThinMenu();
+            SetTheme(30);
+            pageButtonType = 1;
+            fontCycle = -1;
+
+            ChangePageType();
+            ChangeFontType();
+
+            Panic();
+            foreach (string mod in presetMods)
+                Toggle(mod);
+
+            NotificationManager.SendNotification("<color=grey>[</color><color=purple>PRESET</color><color=grey>]</color> Legitimate preset enabled successfully.");
+        }
+
+        public static void GhostPreset()
+        {
+            string[] presetMods = {
+                "Ghost <color=grey>[</color><color=green>A</color><color=grey>]</color>",
+                "Invisible <color=grey>[</color><color=green>B</color><color=grey>]</color>",
+                "Noclip <color=grey>[</color><color=green>T</color><color=grey>]</color>",
+                "Steam Long Arms",
+                "Break Audio Gun",
+                "No Finger Movement",
+                "Platforms",
+                "Change Arm Length"
+            };
+
+            Movement.longarmCycle = 2;
+
+            Panic();
+            foreach (string mod in presetMods)
+                Toggle(mod);
+
+            NotificationManager.SendNotification("<color=grey>[</color><color=purple>PRESET</color><color=grey>]</color> Ghost preset enabled successfully.");
+        }
+
+        public static void SaveCustomPreset(int id)
+        {
+            if (!Directory.Exists($"{PluginInfo.BaseDirectory}/SavedPresets"))
+                Directory.CreateDirectory($"{PluginInfo.BaseDirectory}/SavedPresets");
+
+            File.WriteAllText($"{PluginInfo.BaseDirectory}/SavedPresets/Preset_" + id + ".txt", SavePreferencesToText());
+        }
+
+        public static void LoadCustomPreset(int id)
+        {
+            if (Directory.Exists($"{PluginInfo.BaseDirectory}/SavedPresets"))
+            {
+                string text = File.ReadAllText($"{PluginInfo.BaseDirectory}/SavedPresets/Preset_" + id + ".txt");
+                LogManager.Log(text);
+                LoadPreferencesFromText(text);
+            }
+        }
+
+        public static void GoldentrophyPreset()
+        {
+            string[] presetMods = {
+                "Inner Outline Menu",
+                "Outline Menu",
+                "Freeze Player in Menu",
+                "Clear Notifications on Disconnect",
+                "Disable Enabled GUI",
+                "Legacy Ghostview",
+                "Rainbow Projectiles",
+                "Force Enable Hands",
+                "Anti AFK",
+                "Physical Quit Box",
+                "Tag Lag Detector",
+                "Day Time",
+                "Clear Weather",
+                "Info Watch",
+                "Fix Rig Colors",
+                "Cosmetic ESP",
+                "Infection Tracers",
+                "Infection Distance ESP",
+                "Auto Party Kick",
+                "Obnoxious Tag"
+            };
+
+            SetTheme(34);
+            pageButtonType = 1;
+            fontCycle = -1;
+
+            ChangePageType();
+            ChangeFontType();
+
+            Panic();
+            foreach (string mod in presetMods)
+                Toggle(mod);
+
+            NotificationManager.SendNotification("<color=grey>[</color><color=purple>PRESET</color><color=grey>]</color> Goldentrophy preset enabled successfully.");
+        }
+
+        public static void PerformancePreset()
+        {
+            string[] presetMods = {
+                "Disable Enabled GUI",
+                "Disable Board Colors",
+                "Disable FPS Counter",
+                "FPS Boost",
+                "Disable Ghostview"
+            };
+
+            SetTheme(32);
+            pageButtonType = 1;
+            fontCycle = 0;
+
+            ChangePageType();
+            ChangeFontType();
+
+            Panic();
+            foreach (string mod in presetMods)
+                Toggle(mod);
+
+            NotificationManager.SendNotification("<color=grey>[</color><color=purple>PRESET</color><color=grey>]</color> Performance preset enabled successfully.");
+        }
+
+        public static void SafetyPreset()
+        {
+            string[] presetMods = {
+                "No Finger Movement",
+                "Fake Oculus Menu <color=grey>[</color><color=green>X</color><color=grey>]</color>",
+                "Disable Gamemode Buttons",
+                "Anti Crash",
+                "Anti Moderator",
+                "Anti Report <color=grey>[</color><color=green>Disconnect</color><color=grey>]</color>",
+                "Show Anti Cheat Reports <color=grey>[</color><color=green>Self</color><color=grey>]</color>"
+            };
+
+            SetTheme(35);
+            pageButtonType = 1;
+            fontCycle = 0;
+
+            ChangePageType();
+            ChangeFontType();
+
+            Panic();
+            foreach (string mod in presetMods)
+                Toggle(mod);
+
+            NotificationManager.SendNotification("<color=grey>[</color><color=purple>PRESET</color><color=grey>]</color> Safety preset enabled successfully.");
+        }
+
+        public static void SimplePreset()
+        {
+            string[] presetMods = {
+                "Disable Enabled GUI",
+                "Accept TOS",
+                "Player Scale Menu",
+                "PC Button Click"
+            };
+
+            pageButtonType = 2;
+
+            foreach (string mod in presetMods)
+                Toggle(mod);
+
+            NotificationManager.SendNotification("<color=grey>[</color><color=purple>PRESET</color><color=grey>]</color> Simple preset enabled successfully.");
         }
     }
 }

@@ -1,7 +1,6 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
-using System.Collections;
 using iiMenu.Managers;
 using iiMenu.Mods;
 using iiMenu.Classes.Menu;
@@ -13,10 +12,12 @@ namespace iiMenu.Menu
 {
     internal sealed class RebornAsset
     {
+        static readonly Dictionary<string, Shader> GameShaders = new Dictionary<string, Shader>();
         readonly string resource, key, filePath;
         AssetBundle bundle;
         GameObject prefab;
-        bool failed;
+        bool failed, loading;
+        float retryAt;
         internal bool Failed => failed;
 
         internal RebornAsset(string resource, string key, string filePath = null)
@@ -28,7 +29,7 @@ namespace iiMenu.Menu
 
         internal GameObject Create()
         {
-            if (failed) return null;
+            if (failed || loading || Time.unscaledTime < retryAt) return null;
             try
             {
                 if (!prefab)
@@ -37,11 +38,17 @@ namespace iiMenu.Menu
                     {
                         if (MenuBundleDownloads.IsRemote(resource) && !MenuBundleDownloads.IsValid(resource, filePath))
                         {
-                            MenuBundleDownloads.Request(resource, success => { if (success) Main.ReloadMenu(); });
+                            loading = true;
+                            MenuBundleDownloads.Request(resource, success =>
+                            {
+                                loading = false;
+                                if (!success) retryAt = Time.unscaledTime + 10f;
+                                else if (resource != "iireborn_gun" && Plugin.MenuReady) Main.ReloadMenu();
+                            });
                             return null;
                         }
                         if (!File.Exists(filePath)) return null;
-                        bundle = AssetBundle.LoadFromFile(filePath);
+                        bundle = AssetBundle.LoadFromFile(Path.GetFullPath(filePath));
                     }
                     else
                     {
@@ -57,9 +64,10 @@ namespace iiMenu.Menu
                         }
                         bundle = AssetBundle.LoadFromMemory(bytes);
                     }
-                    if (!bundle) return null;
-                    if (bundle) prefab = bundle.LoadAsset<GameObject>(key);
+                    if (!bundle) throw new InvalidDataException("Cannot load bundle " + resource);
+                    prefab = bundle.LoadAsset<GameObject>(key);
                     if (!prefab) throw new InvalidOperationException("Cannot load " + key);
+                    RemapBundleShaders(prefab);
                     foreach (var renderer in prefab.GetComponentsInChildren<Renderer>(true))
                     {
                         var material = renderer.sharedMaterial;
@@ -68,12 +76,64 @@ namespace iiMenu.Menu
                             throw new InvalidOperationException("Unsupported material on " + renderer.name);
                     }
                 }
-                return Object.Instantiate(prefab);
+                GameObject instance = Object.Instantiate(prefab);
+                foreach (Transform node in instance.GetComponentsInChildren<Transform>(true))
+                    node.gameObject.layer = 2;
+                foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>(true))
+                    renderer.allowOcclusionWhenDynamic = false;
+                return instance;
             }
             catch (Exception ex)
             {
                 Fail(null, ex);
                 return null;
+            }
+        }
+
+        static void RemapBundleShaders(GameObject root)
+        {
+            var seen = new HashSet<Material>();
+            foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
+                foreach (var material in renderer.sharedMaterials)
+                    Remap(material);
+            foreach (var text in root.GetComponentsInChildren<TMP_Text>(true))
+            {
+                Remap(text.fontSharedMaterial);
+                if (text.font) Remap(text.font.material);
+            }
+
+            void Remap(Material material)
+            {
+                if (!material || !material.shader || !seen.Add(material)) return;
+                string original = material.shader.name;
+                bool panel = original == "Reborn/Menu" || original == "Untitled/Flat" ||
+                    original == "Hamburbur/Flat" || original == "Sakura/Flat" || original == "Sakura/Icon";
+                Texture image = panel && material.HasProperty("_MainTex") ? material.GetTexture("_MainTex") : null;
+                Color tint = panel ? material.GetColor("_Color") : Color.white;
+                string target = panel ? (image ? "Sprites/Default" : "Universal Render Pipeline/Unlit") : original;
+                Shader shader;
+                if (original.StartsWith("TextMeshPro/", StringComparison.Ordinal) && material.HasProperty("_GradientScale")
+                    && Main.LiberationSans && Main.LiberationSans.material)
+                    shader = Main.LiberationSans.material.shader;
+                else if (!GameShaders.TryGetValue(target, out shader) || !shader)
+                    GameShaders[target] = shader = Shader.Find(target);
+
+                if (panel && (!shader || !shader.isSupported))
+                    shader = Shader.Find("UI/Default");
+                if (!shader || !shader.isSupported)
+                {
+                    if (panel) throw new InvalidOperationException("Missing VR menu shader for " + original);
+                    return;
+                }
+                if (shader == material.shader) return;
+                int queue = material.renderQueue;
+                material.shader = shader;
+                if (panel)
+                {
+                    material.color = tint;
+                    if (image) material.mainTexture = image;
+                }
+                if (queue >= 0) material.renderQueue = queue;
             }
         }
 
@@ -95,13 +155,9 @@ namespace iiMenu.Menu
 
     internal static class RebornGun
     {
-        const string BundleUrl = "https://raw.githubusercontent.com/poopoovr/iiMenu-Resources/main/iireborn_gun";
-        const string BundleSha256 = "7d27e90d523b7a042f73be7e8ce0f6dbcfbfc2f85db6a36e032c16c3632ed850";
-        static readonly string BundlePath = Path.Combine(PluginInfo.BaseDirectory, "iireborn_gun");
-        static readonly RebornAsset Asset = new RebornAsset("iireborn_gun", "iiRebornGun", BundlePath);
+        static readonly RebornAsset Asset = new RebornAsset("iireborn_gun", "iiRebornGun");
         static GameObject model;
         static Transform grip, muzzle;
-        static bool downloadStarted;
         internal static bool PointerOnly;
 
         internal static void Hide()
@@ -109,14 +165,9 @@ namespace iiMenu.Menu
             if (model && model.activeSelf) model.SetActive(false);
         }
 
-        internal static Vector3 Pose(Transform hand, Vector3 up, Vector3 end, float scale, Vector3 fallback)
+        internal static Vector3 Pose(Vector3 gripCenter, Vector3 up, Vector3 end, float scale, Vector3 fallback)
         {
-            if (PointerOnly || !hand) return fallback;
-            if (!downloadStarted && CoroutineManager.instance != null)
-            {
-                downloadStarted = true;
-                CoroutineManager.instance.StartCoroutine(DownloadBundle());
-            }
+            if (PointerOnly) { Hide(); return fallback; }
             if (!model)
             {
                 model = Asset.Create();
@@ -130,60 +181,22 @@ namespace iiMenu.Menu
                     return fallback;
                 }
             }
-            Vector3 aim = end - hand.position;
+            Vector3 aim = end - gripCenter;
             if (aim.sqrMagnitude < .000001f) { Hide(); return fallback; }
-            if (Vector3.Cross(aim.normalized, up).sqrMagnitude < .0001f) up = hand.right;
+            if (Vector3.Cross(aim.normalized, up).sqrMagnitude < .0001f)
+                up = Mathf.Abs(aim.normalized.y) < .99f ? Vector3.up : Vector3.forward;
             Quaternion rotation = Quaternion.LookRotation(aim, up);
-            float rise = (muzzle.localPosition.y - grip.localPosition.y) * scale;
-            if (aim.magnitude > .16f * scale)
-                rotation *= Quaternion.AngleAxis(Mathf.Asin(rise / aim.magnitude) * Mathf.Rad2Deg, Vector3.right);
-            model.transform.localScale = Vector3.one * scale;
-            model.transform.SetPositionAndRotation(hand.position - rotation * (grip.localPosition * scale), rotation);
+            const float GunFitScale = 1.22f;
+            float gunScale = scale * GunFitScale;
+            Vector3 barrel = (muzzle.localPosition - grip.localPosition) * gunScale;
+            float forwardSquared = aim.sqrMagnitude - barrel.x * barrel.x - barrel.y * barrel.y;
+            if (forwardSquared <= barrel.z * barrel.z) { Hide(); return fallback; }
+            Vector3 localAim = new Vector3(barrel.x, barrel.y, Mathf.Sqrt(forwardSquared));
+            rotation *= Quaternion.FromToRotation(localAim, Vector3.forward);
+            model.transform.localScale = Vector3.one * gunScale;
+            model.transform.SetPositionAndRotation(gripCenter - rotation * (grip.localPosition * gunScale), rotation);
             if (!model.activeSelf) model.SetActive(true);
             return muzzle.position;
-        }
-
-        static IEnumerator DownloadBundle()
-        {
-            if (File.Exists(BundlePath))
-            {
-                try
-                {
-                    if (HashMatches(File.ReadAllBytes(BundlePath))) yield break;
-                    File.Delete(BundlePath);
-                }
-                catch (Exception ex) { LogManager.LogError("Cached GunLib could not be checked: " + ex.Message); }
-            }
-            using (var request = UnityEngine.Networking.UnityWebRequest.Get(BundleUrl))
-            {
-                request.downloadHandler = new UnityEngine.Networking.DownloadHandlerBuffer();
-                request.timeout = 60;
-                yield return request.SendWebRequest();
-                if (request.result != UnityEngine.Networking.UnityWebRequest.Result.Success || !HashMatches(request.downloadHandler.data))
-                {
-                    LogManager.LogError("GunLib download failed verification or request: " + request.error);
-                    yield break;
-                }
-                try
-                {
-                    Directory.CreateDirectory(PluginInfo.BaseDirectory);
-                    string temporaryPath = BundlePath + ".download";
-                    File.WriteAllBytes(temporaryPath, request.downloadHandler.data);
-                    if (File.Exists(BundlePath)) File.Delete(BundlePath);
-                    File.Move(temporaryPath, BundlePath);
-                    if (model) Object.Destroy(model);
-                    model = null;
-                    grip = muzzle = null;
-                    Asset.Release();
-                }
-                catch (Exception ex) { LogManager.LogError("GunLib download could not be saved: " + ex.Message); }
-            }
-        }
-
-        static bool HashMatches(byte[] bytes)
-        {
-            using (SHA256 sha = SHA256.Create())
-                return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant() == BundleSha256;
         }
 
         internal static void Release()
@@ -193,7 +206,6 @@ namespace iiMenu.Menu
             model = null;
             grip = muzzle = null;
             Asset.Release();
-            downloadStarted = false;
         }
     }
 

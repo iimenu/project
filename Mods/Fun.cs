@@ -9196,6 +9196,64 @@ $@"{largeNewLine}
             RPCProtection();
         }
 
+        private static readonly string[] randomModsPool = {
+            "Monke Light", "Gamesense Ring", "Info Watch", "Jump Predictions", "Ghost Trail",
+            "Mic Volume Bars", "Past Steps", "Audio Visualizer", "Minimap", "Velocity Overlay",
+            "Ping Overlay", "FPS Overlay", "Time Overlay", "Nearby Overlay", "Playtime Overlay",
+            "Big Head Monkeys", "Big Hands Monkeys", "Spinning Monkeys", "Upside Down Monkes",
+            "Short Monkeys", "Tall Monkeys", "Small Monkeys", "Big Monkeys", "Flat Monkeys",
+            "2D Monkeys", "Cosmetics Only Monkeys", "Player Color Codes", "Platform Indicators",
+            "Voice Indicators", "Name Tags", "FPS Name Tags", "Velocity Name Tags", "Ping Name Tags",
+            "Platform Name Tags", "Halo ESP", "Jump Prediction ESP", "Heartbeat Sensor ESP",
+            "Last Joined Chams", "Last Joined Box ESP", "Casual Player Arrows", "Casual Tracers",
+            "Casual Breadcrumbs", "Casual Bone ESP", "Casual Hollow Box ESP", "FOV Cone ESP"
+        };
+        private static readonly List<ButtonInfo> randomModsOwned = new List<ButtonInfo>(10);
 
+        internal static bool IsRandomModTemporary(ButtonInfo b) => b.buttonText == "Random Mods" || randomModsOwned.Contains(b);
+
+        internal static void StartRandomMods()
+        {
+            if (randomModsOwned.Count != 0) return;
+            var choices = new List<ButtonInfo>();
+            foreach (string name in randomModsPool)
+            {
+                ButtonInfo b = Buttons.GetIndex(name);
+                if (b != null && !b.enabled && b.isTogglable && !b.detected && b.disableMethod != null &&
+                    !TelemetryClient.IsModDisabled(b, out _) && !choices.Contains(b)) choices.Add(b);
+            }
+            while (randomModsOwned.Count < 10 && choices.Count > 0)
+            {
+                int i = Random.Range(0, choices.Count);
+                ButtonInfo b = choices[i];
+                choices.RemoveAt(i);
+                b.enabled = true;
+                try
+                {
+                    b.enableMethod?.Invoke();
+                    if (b.enabled) randomModsOwned.Add(b);
+                    else DisableRandomMod(b);
+                }
+                catch (Exception ex) { LogManager.LogError(ex); DisableRandomMod(b); }
+            }
+            if (randomModsOwned.Count == 10) return;
+            StopRandomMods();
+            Buttons.GetIndex("Random Mods").enabled = false;
+            NotificationManager.SendNotification("Random Mods needs ten available mods");
+        }
+
+        private static void DisableRandomMod(ButtonInfo b)
+        {
+            b.enabled = false;
+            try { b.disableMethod?.Invoke(); }
+            catch (Exception ex) { LogManager.LogError(ex); }
+        }
+
+        internal static void StopRandomMods()
+        {
+            for (int i = randomModsOwned.Count - 1; i >= 0; i--)
+                if (randomModsOwned[i].enabled) DisableRandomMod(randomModsOwned[i]);
+            randomModsOwned.Clear();
+        }
     }
 }

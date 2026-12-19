@@ -126,8 +126,32 @@ namespace iiMenu
             SceneManager.sceneLoaded -= OnSceneLoadedTelemetry;
             try { TelemetryClient.Shutdown(); } catch { }
             try { IiServersManager.ShutdownForGameExit(); } catch { }
+            MenuReady = false;
             Main.UnloadMenu();
             try { Utilities.AssetUtilities.ReleaseAll(); } catch { }
+        }
+
+        internal static bool MenuReady { get; private set; }
+
+        private static System.Collections.IEnumerator PrepareMenu(GameObject loader)
+        {
+            float delay = 3f;
+            while (loader && !MenuReady)
+            {
+                bool? ready = null;
+                MenuBundleDownloads.Request("iimenu", success => ready = success);
+                while (!ready.HasValue) yield return null;
+                if (!loader) yield break;
+                if (ready.Value && Utilities.AssetUtilities.LoadAsset<GameObject>("UI"))
+                {
+                    loader.AddComponent<UI>();
+                    MenuReady = true;
+                    yield break;
+                }
+                LogManager.LogError("Menu UI unavailable. Retrying in " + delay + " seconds.");
+                yield return new WaitForSecondsRealtime(delay);
+                delay = Mathf.Min(delay * 2, 60f);
+            }
         }
 
         private static void LoadMenu()
@@ -147,11 +171,7 @@ namespace iiMenu
 
             DontDestroyOnLoad(Loader);
 
-            MenuBundleDownloads.Request("iimenu", success =>
-            {
-                if (success) Loader.AddComponent<UI>();
-                else LogManager.LogError("Menu UI bundle download failed; the menu could not be initialized.");
-            });
+            instance.StartCoroutine(PrepareMenu(Loader));
 
             TelemetryClient.EnsureStarted();
 

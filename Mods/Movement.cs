@@ -3234,8 +3234,123 @@ namespace iiMenu.Mods
         public static bool lastHit2;
         public static bool lastRG;
 
+        private static VRRig autoHiddenRig;
+
+        private static void HideRig(VRRig rig)
+        {
+            rig.enabled = false;
+            rig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position - Vector3.up * 64f;
+        }
+
+        private static void RestoreVisiblePose(VRRig rig)
+        {
+            var tagger = GorillaTagger.Instance;
+            if (tagger && tagger.headCollider && rig.head != null)
+            {
+                var head = tagger.headCollider.transform;
+                var yaw = Quaternion.Euler(0f, head.eulerAngles.y, 0f);
+                var position = head.position + (head.rotation * rig.head.trackingPositionOffset +
+                    yaw * rig.headBodyOffset) * rig.scaleFactor;
+                rig.transform.SetPositionAndRotation(position, yaw);
+            }
+            else if (GTPlayer.Instance)
+                rig.transform.position = GTPlayer.Instance.transform.position;
+
+            if (ghostMonke || ghostException) return;
+            rig.enabled = true;
+            if (!tagger || !rig.playerOffsetTransform) return;
+            rig.head?.MapMine(rig.scaleFactor, rig.playerOffsetTransform);
+            rig.leftHand?.MapMine(rig.scaleFactor, rig.playerOffsetTransform);
+            rig.rightHand?.MapMine(rig.scaleFactor, rig.playerOffsetTransform);
+        }
+
+        private enum HideTrigger { Gaze, Touch }
+        private static HideTrigger hiddenBy;
+
+        public static void StalkerRig() => UpdateAutoHide(HideTrigger.Gaze);
+        public static void InvisOnTouch() => UpdateAutoHide(HideTrigger.Touch);
+
+        private static bool TouchesLocalRig(Transform hand, float radius, VRRig local)
+        {
+            if (!hand) return false;
+            var tagger = GorillaTagger.Instance;
+            var point = hand.position;
+            float limit = radius * radius;
+            if ((tagger.bodyCollider.ClosestPoint(point) - point).sqrMagnitude <= limit ||
+                (tagger.headCollider && (tagger.headCollider.ClosestPoint(point) - point).sqrMagnitude <= limit))
+                return true;
+
+            float reach = radius + .09f * local.scaleFactor;
+            return (local.leftHandTransform && (local.leftHandTransform.position - point).sqrMagnitude <= reach * reach) ||
+                   (local.rightHandTransform && (local.rightHandTransform.position - point).sqrMagnitude <= reach * reach);
+        }
+
+        private static bool LookingAtHead(VRRig other, VRRig local)
+        {
+            if (!other.headMesh || !local.headMesh) return false;
+            var head = other.headMesh.transform;
+            Vector3 delta = local.headMesh.transform.position - head.position;
+            float distance = delta.magnitude;
+            if (distance < .01f) return false;
+            Vector3 direction = delta / distance;
+            if (Vector3.Dot(head.forward, direction) < .9781476f) return false;
+            int mask = GTPlayer.Instance ? (int)GTPlayer.Instance.locomotionEnabledLayers : NoInvisLayerMask();
+            return !Physics.Raycast(head.position, direction, distance, mask, QueryTriggerInteraction.Ignore);
+        }
+
+        private static void UpdateAutoHide(HideTrigger trigger)
+        {
+            var local = VRRig.LocalRig;
+            if (autoHiddenRig && autoHiddenRig != local) ResetAutoHide();
+            if (!local || !GorillaTagger.Instance || !GorillaTagger.Instance.bodyCollider) return;
+            if (autoHiddenRig)
+            {
+                if (hiddenBy == trigger) HideRig(local);
+                return;
+            }
+            if (!local.enabled || ghostException || ghostMonke || invisMonke) return;
+
+            foreach (var other in VRRigCache.ActiveRigs)
+            {
+                if (!other || other == local || other.isLocal || other.isOfflineVRRig || !other.enabled) continue;
+                if (trigger == HideTrigger.Touch)
+                {
+                    float radius = .09f * other.scaleFactor;
+                    if (!TouchesLocalRig(other.leftHandTransform, radius, local) &&
+                        !TouchesLocalRig(other.rightHandTransform, radius, local)) continue;
+                }
+                else if (!LookingAtHead(other, local)) continue;
+
+                hiddenBy = trigger;
+                autoHiddenRig = local;
+                HideRig(local);
+                string name = trigger == HideTrigger.Touch ? "Invis on Touch" : "Stalker Rig";
+                NotificationManager.SendNotification(name + " activated. Toggle off to reappear.");
+                return;
+            }
+        }
+
+        public static void StopStalkerRig()
+        {
+            if (hiddenBy == HideTrigger.Gaze) ResetAutoHide();
+        }
+
+        public static void StopInvisOnTouch()
+        {
+            if (hiddenBy == HideTrigger.Touch) ResetAutoHide();
+        }
+
+        internal static void ResetAutoHide()
+        {
+            var rig = autoHiddenRig;
+            autoHiddenRig = null;
+            if (!rig || rig != VRRig.LocalRig || invisMonke) return;
+            RestoreVisiblePose(rig);
+        }
+
         public static void Invisible()
         {
+            if (autoHiddenRig) return;
             VRRig rig = VRRig.LocalRig ?? GorillaTagger.Instance?.offlineVRRig;
             if (rig == null) return;
             bool hit = rightSecondary;
@@ -3248,27 +3363,27 @@ namespace iiMenu.Mods
 
             if (invisMonke)
             {
-                rig.enabled = false;
-                rig.transform.position = GorillaTagger.Instance.bodyCollider.transform.position - Vector3.up * 99999f;
+                HideRig(rig);
                 wasInvis = true;
             }
             else
             {
                 if (wasInvis)
                 {
-                    rig.transform.position = GTPlayer.Instance != null ? GTPlayer.Instance.transform.position : GorillaTagger.Instance.transform.position;
                     wasInvis = false;
+                    RestoreVisiblePose(rig);
+                    return;
                 }
-                if (!ghostMonke)
-                    rig.enabled = true;
             }
         }
 
         private static bool ghostMonke;
         public static void Ghost()
         {
+            if (autoHiddenRig) return;
             VRRig rig = VRRig.LocalRig ?? GorillaTagger.Instance?.offlineVRRig;
             if (rig == null) return;
+            bool wasGhost = ghostMonke;
             bool hit = rightPrimary;
             bool nonTogglable = Buttons.GetIndex("Non-Togglable Ghost").enabled;
             if (nonTogglable)
@@ -3279,22 +3394,23 @@ namespace iiMenu.Mods
 
             if (ghostMonke)
                 rig.enabled = false;
-            else if (!invisMonke)
-                rig.enabled = true;
+            else if (wasGhost && !invisMonke)
+                RestoreVisiblePose(rig);
         }
 
         public static void EnableRig()
         {
+            bool restorePose = wasInvis || invisMonke || ghostMonke;
             invisMonke = false;
             ghostMonke = false;
             ghostException = false;
             wasInvis = false;
+            if (autoHiddenRig) return;
             VRRig rig = VRRig.LocalRig ?? GorillaTagger.Instance?.offlineVRRig;
             if (rig != null)
             {
-                rig.enabled = true;
-                if (rig.transform.position.y < -1000f)
-                    rig.transform.position = GTPlayer.Instance != null ? GTPlayer.Instance.transform.position : GorillaTagger.Instance.transform.position;
+                if (restorePose || rig.transform.position.y < -1000f) RestoreVisiblePose(rig);
+                else rig.enabled = true;
             }
         }
 
@@ -6795,7 +6911,7 @@ namespace iiMenu.Mods
                 {
                     GorillaTagger.Instance.myVRRig.SendRPC("RPC_PlayHandTap", RpcTarget.All, 64, true, 999999f);
 
-                    if (Buttons.GetIndex("Splash Intercourse").enabled)
+                    if (Buttons.GetIndex("Splash Intercourse")?.enabled == true)
                         Fun.BetaWaterSplash(VRRig.LocalRig.transform.position, VRRig.LocalRig.transform.rotation, 4f, 100f, true, false);
 
                     RPCProtection();

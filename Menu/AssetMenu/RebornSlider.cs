@@ -67,6 +67,7 @@ namespace iiMenu.Menu
             {
                 var tint=new MaterialPropertyBlock();
                 tint.SetColor("_Color",z>0?Color.gray:Color.white);
+                tint.SetColor("_BaseColor",z>0?Color.gray:Color.white);
                 renderer.SetPropertyBlock(tint);
                 return o.transform;
             }

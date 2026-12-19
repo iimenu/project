@@ -11,6 +11,8 @@ namespace iiMenu.Menu
     {
         static ThemeBrowser current;
         static int index;
+        static int revision;
+        static int pending = -1;
         static readonly string[] Actions = { "Exit Themes", "Previous Theme", "Next Theme", "Randomize Theme", "Apply Theme" };
         static readonly string[] Sample = { "Join Discord", "Settings", "Players", "Favorite Mods", "Enabled Mods", "Room Mods" };
         Color key, ink, focus, focusInk;
@@ -52,17 +54,29 @@ namespace iiMenu.Menu
             !Main.isSearching && !Main.inTextInput && Main.CurrentPrompt == null;
         internal static void Open()
         {
+            CancelPending();
             index = MenuTheme.Index;
             Main.joystickButtonSelected = 2;
             Buttons.CurrentCategoryName = "Themes";
             UpdateLabel();
         }
-        internal static void Back() => Buttons.CurrentCategoryName = "Menu Settings";
+        static void CancelPending()
+        {
+            revision++;
+            pending = -1;
+        }
+        internal static void Back()
+        {
+            CancelPending();
+            Buttons.CurrentCategoryName = "Menu Settings";
+        }
         internal static void Apply()
         {
+            if (pending == index) return;
             int selected = index;
+            int request = ++revision;
             string bundle = MenuBundleDownloads.ThemeBundle(selected);
-            if (bundle == null)
+            if (bundle == null || MenuBundleDownloads.IsValid(bundle))
             {
                 Settings.ChooseTheme(selected);
                 Back();
@@ -70,10 +84,14 @@ namespace iiMenu.Menu
                 return;
             }
 
+            pending = selected;
             string name = MenuTheme.Name(selected);
             NotificationManager.SendNotification("Downloading " + name + " theme...");
             MenuBundleDownloads.Request(bundle, success =>
             {
+                if (request != revision) return;
+                pending = -1;
+                if (Buttons.CurrentCategoryName != "Themes") return;
                 if (!success)
                 {
                     NotificationManager.SendNotification("Failed to download " + name + " theme.");
@@ -90,6 +108,7 @@ namespace iiMenu.Menu
         static int Wrap(int n) => (n % MenuTheme.Count + MenuTheme.Count) % MenuTheme.Count;
         internal static void Move(int delta)
         {
+            CancelPending();
             int old = index;
             index = Wrap(index + delta);
             UpdateLabel();
@@ -198,6 +217,7 @@ namespace iiMenu.Menu
         }
         internal static void Release()
         {
+            CancelPending();
             foreach (var preview in previews) if (preview) Destroy(preview);
         }
 

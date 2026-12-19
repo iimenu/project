@@ -10569,5 +10569,142 @@ namespace iiMenu.Mods
             proxCamMat = null;
             proxCamLabel = null;
         }
+
+        private static SkinnedMeshRenderer lastJoinedOverlay, lastJoinedSource;
+        private static Material lastJoinedSkinMaterial, lastJoinedBoxMaterial;
+        private static LineRenderer lastJoinedOutline;
+        private static readonly Dictionary<VRRig, TextMeshPro> colorCodeLabels = new Dictionary<VRRig, TextMeshPro>();
+        private static readonly List<VRRig> staleColorCodeLabels = new List<VRRig>();
+        private static readonly Vector3[] lastJoinedCorners = new Vector3[4];
+
+        private static VRRig LatestJoinedRig()
+        {
+            VRRig rig = RigUtilities.GetVRRigFromPlayer(Main.latestJoinedPlayer);
+            return rig && !rig.isLocal && VRRigCache.ActiveRigs.Contains(rig) ? rig : null;
+        }
+
+        private static int PlayerExtrasLayer => Buttons.GetIndex("Hidden on Camera").enabled || StreamerMode.Active ? 19 : 2;
+        private static Material CreateTintMaterial() => new Material(Shader.Find("GUI/Text Shader"));
+
+        internal static void LastJoinedChams()
+        {
+            VRRig rig = LatestJoinedRig();
+            SkinnedMeshRenderer skin = rig ? rig.mainSkin : null;
+            if (!skin) { DisableLastJoinedChams(); return; }
+            if (lastJoinedSource != skin || !lastJoinedOverlay || lastJoinedOverlay.sharedMesh != skin.sharedMesh)
+            {
+                DisableLastJoinedChams();
+                lastJoinedSource = skin;
+                lastJoinedOverlay = new GameObject("Last Joined Chams").AddComponent<SkinnedMeshRenderer>();
+                lastJoinedOverlay.transform.SetParent(skin.transform, false);
+                lastJoinedOverlay.sharedMesh = skin.sharedMesh;
+                lastJoinedOverlay.rootBone = skin.rootBone;
+                lastJoinedOverlay.bones = skin.bones;
+                lastJoinedOverlay.localBounds = skin.localBounds;
+                lastJoinedOverlay.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lastJoinedOverlay.sharedMaterial = lastJoinedSkinMaterial = CreateTintMaterial();
+            }
+            lastJoinedOverlay.gameObject.layer = PlayerExtrasLayer;
+            lastJoinedSkinMaterial.color = rig.playerColor;
+        }
+
+        internal static void DisableLastJoinedChams()
+        {
+            if (lastJoinedOverlay) Object.Destroy(lastJoinedOverlay.gameObject);
+            if (lastJoinedSkinMaterial) Object.Destroy(lastJoinedSkinMaterial);
+            lastJoinedSource = lastJoinedOverlay = null;
+        }
+
+        internal static void LastJoinedBoxESP()
+        {
+            VRRig rig = LatestJoinedRig();
+            Camera cam = Main.MainCam;
+            if (!rig || !cam || !rig.mainSkin) { DisableLastJoinedBoxESP(); return; }
+            if (!lastJoinedOutline)
+            {
+                lastJoinedOutline = new GameObject("Last Joined Box").AddComponent<LineRenderer>();
+                lastJoinedOutline.loop = true;
+                lastJoinedOutline.useWorldSpace = true;
+                lastJoinedOutline.positionCount = 4;
+                lastJoinedOutline.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lastJoinedOutline.sharedMaterial = lastJoinedBoxMaterial = CreateTintMaterial();
+            }
+            lastJoinedOutline.gameObject.layer = PlayerExtrasLayer;
+            lastJoinedBoxMaterial.color = rig.playerColor;
+            Vector3 center = rig.mainSkin.bounds.center;
+            Vector3 side = cam.transform.right * (0.34f * rig.scaleFactor);
+            Vector3 up = cam.transform.up * (0.46f * rig.scaleFactor);
+            lastJoinedCorners[0] = center - side - up;
+            lastJoinedCorners[1] = center - side + up;
+            lastJoinedCorners[2] = center + side + up;
+            lastJoinedCorners[3] = center + side - up;
+            lastJoinedOutline.widthMultiplier = 0.012f * rig.scaleFactor;
+            lastJoinedOutline.SetPositions(lastJoinedCorners);
+        }
+
+        internal static void DisableLastJoinedBoxESP()
+        {
+            if (lastJoinedOutline) Object.Destroy(lastJoinedOutline.gameObject);
+            if (lastJoinedBoxMaterial) Object.Destroy(lastJoinedBoxMaterial);
+            lastJoinedOutline = null;
+        }
+
+        private static int ColorCodeDigit(float c) => Mathf.Clamp(Mathf.RoundToInt(c * 9f), 0, 9);
+
+        internal static void PlayerColorCodes()
+        {
+            staleColorCodeLabels.Clear();
+            foreach (var pair in colorCodeLabels)
+                if (!pair.Key || !pair.Value || !pair.Key.playerText1 || !VRRigCache.ActiveRigs.Contains(pair.Key))
+                    staleColorCodeLabels.Add(pair.Key);
+            foreach (VRRig key in staleColorCodeLabels)
+            {
+                if (colorCodeLabels[key]) Object.Destroy(colorCodeLabels[key].gameObject);
+                colorCodeLabels.Remove(key);
+            }
+            int layer = PlayerExtrasLayer;
+            foreach (VRRig rig in VRRigCache.ActiveRigs)
+            {
+                if (!rig || rig.isLocal || !rig.playerText1) continue;
+                TextMeshPro name = rig.playerText1;
+                if (!colorCodeLabels.TryGetValue(rig, out TextMeshPro label) || !label)
+                {
+                    label = new GameObject("Player Color Code").AddComponent<TextMeshPro>();
+                    label.transform.SetParent(name.transform, false);
+                    label.font = name.font;
+                    label.fontSharedMaterial = name.fontSharedMaterial;
+                    label.alignment = TextAlignmentOptions.Center;
+                    label.textWrappingMode = TextWrappingModes.NoWrap;
+                    colorCodeLabels[rig] = label;
+                }
+                if (label.transform.parent != name.transform) label.transform.SetParent(name.transform, false);
+                label.enabled = name.enabled;
+                label.gameObject.layer = layer == 19 ? 19 : name.gameObject.layer;
+                label.color = name.color;
+                label.fontSize = name.fontSize * 0.8f;
+                Bounds bounds = name.textBounds;
+                label.transform.localPosition = new Vector3(bounds.center.x + bounds.size.y * .12f, bounds.min.y - bounds.size.y * .65f, -.001f);
+                Color c = rig.playerColor;
+                int code = ColorCodeDigit(c.r) * 100 + ColorCodeDigit(c.g) * 10 + ColorCodeDigit(c.b);
+                if (string.IsNullOrEmpty(label.text) || label.text.Length != 3 || label.text[0] - '0' != code / 100 ||
+                    label.text[1] - '0' != code / 10 % 10 || label.text[2] - '0' != code % 10)
+                    label.text = code.ToString("D3");
+            }
+        }
+
+        internal static void DisablePlayerColorCodes()
+        {
+            foreach (TextMeshPro label in colorCodeLabels.Values)
+                if (label) Object.Destroy(label.gameObject);
+            colorCodeLabels.Clear();
+            staleColorCodeLabels.Clear();
+        }
+
+        internal static void ClearPlayerExtras()
+        {
+            DisableLastJoinedChams();
+            DisableLastJoinedBoxESP();
+            DisablePlayerColorCodes();
+        }
     }
 }

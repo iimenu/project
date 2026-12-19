@@ -24,36 +24,23 @@ namespace iiMenu.Utilities
         private static AssetBundle assetBundle;
         private static void LoadAssetBundle()
         {
-            foreach (var bundle in AssetBundle.GetAllLoadedAssetBundles())
-            {
-                if (bundle != null && (bundle.Contains("UI") || bundle.name.ToLower().Contains("iimenu")))
-                {
-                    assetBundle = bundle;
-                    return;
-                }
-            }
             try
-            {
-                string localPath = MenuBundleDownloads.PathFor("iimenu");
-                if (File.Exists(localPath))
-                    assetBundle = AssetBundle.LoadFromFile(localPath);
-                if (assetBundle) return;
-                Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"{PluginInfo.ClientResourcePath}.iimenu");
-                if (stream != null)
-                    assetBundle = AssetBundle.LoadFromStream(stream);
-                else
-                    LogManager.LogError("Failed to load assetbundle");
-            }
-            catch
             {
                 foreach (var bundle in AssetBundle.GetAllLoadedAssetBundles())
                 {
-                    if (bundle != null && (bundle.Contains("UI") || bundle.name.ToLower().Contains("iimenu")))
+                    if (bundle && bundle.Contains("UI") && bundle.Contains("Agency") && bundle.Contains("ClickGUI"))
                     {
                         assetBundle = bundle;
-                        break;
+                        return;
                     }
                 }
+
+                if (MenuBundleDownloads.IsValid("iimenu"))
+                    assetBundle = AssetBundle.LoadFromFile(MenuBundleDownloads.PathFor("iimenu"));
+            }
+            catch (System.Exception ex)
+            {
+                LogManager.LogError("Cannot load menu UI: " + ex.Message);
             }
         }
 

@@ -613,6 +613,8 @@ namespace iiMenu.Managers
                 yield break;
 
             string body = request.downloadHandler.text;
+            if (string.IsNullOrEmpty(body) || !body.TrimStart().StartsWith("{"))
+                yield break;
             Task.Run(() =>
             {
                 ConfigResult verified = VerifyConfigJson(body);
@@ -1530,9 +1532,10 @@ namespace iiMenu.Managers
                 {
                     wsExpectingConfig = false;
                     int offset = 0;
-                    if (TryReadVarint(payload, ref offset, out int length) && offset + length <= payload.Length)
+                    if (TryReadVarint(payload, ref offset, out int length) && length > 0 && length <= payload.Length - offset)
                     {
-                        string body = Encoding.ASCII.GetString(payload, offset, length);
+                        string body = Encoding.UTF8.GetString(payload, offset, length);
+                        if (!body.TrimStart().StartsWith("{", StringComparison.Ordinal)) break;
                         int generation = endpointGeneration;
                         Task.Run(() =>
                         {

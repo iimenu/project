@@ -535,7 +535,7 @@ namespace iiMenu.Mods
             if (projDebounceIndex < 0)
                 projDebounceIndex = 20;
 
-            if (projDebounceIndex < 8 && fromMenu && (!Buttons.GetIndex("Friend Sided Projectiles").enabled || !Buttons.GetIndex("Client Sided Projectiles").enabled))
+            if (projDebounceIndex < 8 && fromMenu && !clientSided)
                 NotificationManager.SendNotification("<color=grey>[</color><color=red>WARNING</color><color=grey>]</color> Using a projectile delay lower than 0.4 could get you banned. Use at your own caution.", 5000);
 
             projDebounceType = projDebounceIndex / 20f;

@@ -118,7 +118,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Transparent Menu", enableMethod =() => transparentMenu = true, disableMethod =() => transparentMenu = false, toolTip = "Makes the menu transparent."},
                 new ButtonInfo { buttonText = "Crystallize Menu", enableMethod =() => { crystallizeMenu = true; CustomBoardManager.BoardMaterial = CrystalMaterial; }, disableMethod =() => { crystallizeMenu = false ; CustomBoardManager.BoardMaterial = null; }, toolTip = "Turns the menu into crystals."},
                 new ButtonInfo { buttonText = "Explode Menu", enableMethod =() => explodeMenu = true, disableMethod =() => explodeMenu = false, toolTip = "Makes the menu explode when closing it."},
-                new ButtonInfo { buttonText = "Thick Menu", enableMethod =() => thinMenu = false, disableMethod =() => thinMenu = true, toolTip = "Makes the menu thin."},
+                new ButtonInfo { buttonText = "Thick Menu", enableMethod =() => thinMenu = false, disableMethod =() => thinMenu = true, toolTip = "Makes the menu thicker."},
                 new ButtonInfo { buttonText = "Long Menu", enableMethod =() => longmenu = true, disableMethod =() => longmenu = false, toolTip = "Makes the menu long."},
                 new ButtonInfo { buttonText = "Flip Menu", enableMethod =() => flipMenu = true, disableMethod =() => flipMenu = false, toolTip = "Flips the menu to the back of your hand."},
 
@@ -548,7 +548,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Connect to US West", aliases = new[] { "Connect to USW", "USW VPN", "US West VPN", "Connect to United States West", "United States West VPN" }, method =() => Important.ConnectToRegion("usw"), toolTip = "Connects you to the western United States servers."},
                 new ButtonInfo { buttonText = "Connect to EU", aliases = new[] { "EU VPN", "Connect to Europe", "Europe VPN" }, method =() => Important.ConnectToRegion("eu"), toolTip = "Connects you to the Europe servers."},
 
-                new ButtonInfo { buttonText = "Reauthenticate", method = MothershipAuthenticator.Instance.BeginLoginFlow, isTogglable = false, toolTip = "Restarts the login flow that happens at the beginning of the game."},
+                new ButtonInfo { buttonText = "Reauthenticate", method =() => MothershipAuthenticator.Instance?.BeginLoginFlow(), isTogglable = false, toolTip = "Restarts the login flow that happens at the beginning of the game."},
             },
 
             new[] { // Safety Mods [8]
@@ -820,6 +820,8 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Eye Contact", enableMethod =() => TorsoPatch.VRRigLateUpdate += Movement.EyeContact, disableMethod =() => TorsoPatch.VRRigLateUpdate -= Movement.EyeContact, toolTip = "Makes you stare at anyone who is looking at you."},
                 new ButtonInfo { buttonText = "Weeping Rig", aliases = new[] { "Weeping Angel", "Weeping Angel Rig" }, method = Movement.WeepingRig, disableMethod = Movement.DisableWeepingRig, toolTip = "When someone looks at you for the set time, you enter ghostview while your rig covers its face. When they look away, you snap back to your rig." },
                 new ButtonInfo { buttonText = "Floating Rig", enableMethod = Movement.EnableFloatingRig, method = Movement.FloatingRig, disableMethod = Movement.DisableFloatingRig, toolTip = "Makes your rig float."},
+                new ButtonInfo { buttonText = "Stalker Rig", method = Movement.StalkerRig, disableMethod = Movement.StopStalkerRig, toolTip = "Go invisible when someone looks at you. Turn Stalker Rig off to reappear." },
+                new ButtonInfo { buttonText = "Invis on Touch", method = Movement.InvisOnTouch, disableMethod = Movement.StopInvisOnTouch, toolTip = "Go invisible when another player touches you. Toggle off to reappear." },
                 new ButtonInfo { buttonText = "Sinking Rig", enableMethod = Movement.StartSinkingRig, method = Movement.SinkingRig, disableMethod = Movement.StopSinkingRig, toolTip = "Slowly sink your rig into the ground. Toggle off to return to normal." },
 
                 new ButtonInfo { buttonText = "Bees", method = Movement.Bees, disableMethod = Movement.EnableRig, toolTip = "Makes your rig teleport to random players, imitating the bees ghost."},
@@ -976,7 +978,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Visualize Map Triggers", method = Visuals.VisualizeMapTriggers, toolTip = "Visualizes the map loading and unloading triggers."},
 
                 new ButtonInfo { buttonText = "Name Tags", method = Visuals.NameTags, disableMethod = Visuals.DisableNameTags, toolTip = "Gives players name tags above their heads that show their nickname."},
-                new ButtonInfo { buttonText = "Player Color Codes", method = PlayerExtras.Codes, disableMethod = PlayerExtras.ClearCodes, toolTip = "Show color codes below chest names." },
+                new ButtonInfo { buttonText = "Player Color Codes", method = Visuals.PlayerColorCodes, disableMethod = Visuals.DisablePlayerColorCodes, toolTip = "Show color codes below chest names." },
                 new ButtonInfo { buttonText = "Velocity Name Tags", method = Visuals.VelocityTags, disableMethod = Visuals.DisableVelocityTags, toolTip = "Gives players name tags above their heads that show their velocity."},
                 new ButtonInfo { buttonText = "FPS Name Tags", method = Visuals.FPSTags, disableMethod = Visuals.DisableFPSTags, toolTip = "Gives players name tags above their heads that show their FPS."},
                 new ButtonInfo { buttonText = "ID Name Tags", method = Visuals.IDTags, disableMethod = Visuals.DisableIDTags, toolTip = "Gives players name tags above their heads that show their ID."},
@@ -1047,7 +1049,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Cosmetics Only Monkeys", enableMethod = () => Visuals.cosmeticsOnlyMonkeys = true, disableMethod = Visuals.DisableCosmeticsOnlyMonkeys, toolTip = "Hides every other monkey's body so only their cosmetics show client-side." },
 
                 new ButtonInfo { buttonText = "Casual Box ESP", method = Visuals.CasualBoxESP, disableMethod = Visuals.DisableBoxESP, toolTip = "Puts boxes over players. Shows everyone."},
-                new ButtonInfo { buttonText = "Last Joined Box ESP", aliases = new[] { "Last Joined ESP" }, method = PlayerExtras.Box, disableMethod = PlayerExtras.ClearBox, toolTip = "Box the latest arrival in their color." },
+                new ButtonInfo { buttonText = "Last Joined Box ESP", aliases = new[] { "Last Joined ESP" }, method = Visuals.LastJoinedBoxESP, disableMethod = Visuals.DisableLastJoinedBoxESP, toolTip = "Box the latest arrival in their color." },
                 new ButtonInfo { buttonText = "Infection Box ESP", method = Visuals.InfectionBoxESP, disableMethod = Visuals.DisableBoxESP, toolTip = "Puts boxes over players. Shows untagged when tagged, vice versa."},
                 new ButtonInfo { buttonText = "Hunt Box ESP", method = Visuals.HuntBoxESP, disableMethod = Visuals.DisableBoxESP, toolTip = "Puts boxes over players. Shows your target and who is hunting you."},
                 new ButtonInfo { buttonText = "Automatic Box ESP", method =() => Visuals.AutomaticESP(Visuals.InfectionBoxESP, Visuals.HuntBoxESP, Visuals.CasualBoxESP), disableMethod = Visuals.DisableBoxESP, toolTip = "Puts boxes over players. Shows targets for the current gamemode."},
@@ -1080,7 +1082,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Chams", method = Visuals.Chams, disableMethod = Visuals.DisableShaderChams, toolTip = "Lets you see players through walls."},
 
                 new ButtonInfo { buttonText = "Casual Chams", method = Visuals.CasualChams, disableMethod = Visuals.DisableChams, toolTip = "Lets you see players fur through walls. Shows everyone."},
-                new ButtonInfo { buttonText = "Last Joined Chams", aliases = new[] { "Last Joined ESP" }, method = PlayerExtras.Chams, disableMethod = PlayerExtras.ClearChams, toolTip = "Highlight the latest arrival in their color." },
+                new ButtonInfo { buttonText = "Last Joined Chams", aliases = new[] { "Last Joined ESP" }, method = Visuals.LastJoinedChams, disableMethod = Visuals.DisableLastJoinedChams, toolTip = "Highlight the latest arrival in their color." },
                 new ButtonInfo { buttonText = "Infection Chams", method = Visuals.InfectionChams, disableMethod = Visuals.DisableChams, toolTip = "Lets you see players fur through walls. Shows untagged when tagged, vice versa."},
                 new ButtonInfo { buttonText = "Hunt Chams", method = Visuals.HuntChams, disableMethod = Visuals.DisableChams, toolTip = "Lets you see players fur through walls. Shows your target and who is hunting you."},
                 new ButtonInfo { buttonText = "Automatic Chams", method =() => Visuals.AutomaticESP(Visuals.InfectionChams, Visuals.HuntChams, Visuals.CasualChams), disableMethod = Visuals.DisableChams, toolTip = "Lets you see players fur through walls. Shows targets for the current gamemode."},
@@ -1124,7 +1126,7 @@ namespace iiMenu.Menu
 
             new[] { // Fun Mods [12]
                 new ButtonInfo { buttonText = "Exit Fun Mods", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page."},
-                new ButtonInfo { buttonText = "Random Mods", enableMethod = RandomMods.Start, disableMethod = RandomMods.Stop, toolTip = "Toggle ten random reversible local effects." },
+                new ButtonInfo { buttonText = "Random Mods", enableMethod = Fun.StartRandomMods, disableMethod = Fun.StopRandomMods, toolTip = "Toggle ten random reversible local effects." },
 
                 new ButtonInfo { buttonText = "Custom Maps", method =() => CurrentCategoryName = "Custom Maps", isTogglable = false, toolTip = "Opens the custom maps tab."},
 
@@ -1865,7 +1867,7 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Clear Rebinds", method = Settings.RemoveRebinds, isTogglable = false, toolTip = "Removes all rebinds."},
             },
 
-            new[] { // Sound Spam Mods [13]
+            new[] { // Sound Spam Mods [14]
                 new ButtonInfo { buttonText = "Exit Sound Mods", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page."},
 
                 new ButtonInfo { buttonText = "Soundboard", method =() => Sound.LoadSoundboard(), isTogglable = false, toolTip = "A working, customizable soundboard that lets you play audios through your microphone."},
@@ -2358,43 +2360,43 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             new[] { // Menu Presets [20]
                 new ButtonInfo { buttonText = "Exit Menu Presets", method =() => CurrentCategoryName = "Menu Settings", isTogglable = false, toolTip = "Returns to the settings for the menu."},
 
-                new ButtonInfo { buttonText = "Legitimate Preset", method = Presets.LegitimatePreset, isTogglable = false, toolTip = "Enables a bunch of mods that make it impossible to mod check you."},
-                new ButtonInfo { buttonText = "Goldentrophy Preset", method = Presets.GoldentrophyPreset, isTogglable = false, toolTip = "Enables the mods that \"goldentrophy\" uses."},
-                new ButtonInfo { buttonText = "Performance Preset", method = Presets.PerformancePreset, isTogglable = false, toolTip = "Enables some mods that attempt to maximize your FPS as much as possible."},
-                new ButtonInfo { buttonText = "Safety Preset", method = Presets.SafetyPreset, isTogglable = false, toolTip = "Enables some mods that attempt to keep you as safe as possible."},
-                new ButtonInfo { buttonText = "Ghost Preset", method = Presets.GhostPreset, isTogglable = false, toolTip = "Enables a bunch of mods that are commonly used for ghost trolling."},
+                new ButtonInfo { buttonText = "Legitimate Preset", method = Settings.LegitimatePreset, isTogglable = false, toolTip = "Enables a bunch of mods that make it impossible to mod check you."},
+                new ButtonInfo { buttonText = "Goldentrophy Preset", method = Settings.GoldentrophyPreset, isTogglable = false, toolTip = "Enables the mods that \"goldentrophy\" uses."},
+                new ButtonInfo { buttonText = "Performance Preset", method = Settings.PerformancePreset, isTogglable = false, toolTip = "Enables some mods that attempt to maximize your FPS as much as possible."},
+                new ButtonInfo { buttonText = "Safety Preset", method = Settings.SafetyPreset, isTogglable = false, toolTip = "Enables some mods that attempt to keep you as safe as possible."},
+                new ButtonInfo { buttonText = "Ghost Preset", method = Settings.GhostPreset, isTogglable = false, toolTip = "Enables a bunch of mods that are commonly used for ghost trolling."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 1", method =() => Presets.SaveCustomPreset(1), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 1", method =() => Presets.LoadCustomPreset(1), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 1", method =() => Settings.SaveCustomPreset(1), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 1", method =() => Settings.LoadCustomPreset(1), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 2", method =() => Presets.SaveCustomPreset(2), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 2", method =() => Presets.LoadCustomPreset(2), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 2", method =() => Settings.SaveCustomPreset(2), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 2", method =() => Settings.LoadCustomPreset(2), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 3", method =() => Presets.SaveCustomPreset(3), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 3", method =() => Presets.LoadCustomPreset(3), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 3", method =() => Settings.SaveCustomPreset(3), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 3", method =() => Settings.LoadCustomPreset(3), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 4", method =() => Presets.SaveCustomPreset(4), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 4", method =() => Presets.LoadCustomPreset(4), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 4", method =() => Settings.SaveCustomPreset(4), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 4", method =() => Settings.LoadCustomPreset(4), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 5", method =() => Presets.SaveCustomPreset(5), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 5", method =() => Presets.LoadCustomPreset(5), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 5", method =() => Settings.SaveCustomPreset(5), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 5", method =() => Settings.LoadCustomPreset(5), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 6", method =() => Presets.SaveCustomPreset(6), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 6", method =() => Presets.LoadCustomPreset(6), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 6", method =() => Settings.SaveCustomPreset(6), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 6", method =() => Settings.LoadCustomPreset(6), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 7", method =() => Presets.SaveCustomPreset(7), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 7", method =() => Presets.LoadCustomPreset(7), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 7", method =() => Settings.SaveCustomPreset(7), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 7", method =() => Settings.LoadCustomPreset(7), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 8", method =() => Presets.SaveCustomPreset(8), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 8", method =() => Presets.LoadCustomPreset(8), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 8", method =() => Settings.SaveCustomPreset(8), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 8", method =() => Settings.LoadCustomPreset(8), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 9", method =() => Presets.SaveCustomPreset(9), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 9", method =() => Presets.LoadCustomPreset(9), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 9", method =() => Settings.SaveCustomPreset(9), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 9", method =() => Settings.LoadCustomPreset(9), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Save Custom Preset 10", method =() => Presets.SaveCustomPreset(10), isTogglable = false, toolTip = "Saves a custom preset."},
-                new ButtonInfo { buttonText = "Load Custom Preset 10", method =() => Presets.LoadCustomPreset(10), isTogglable = false, toolTip = "Loads a custom preset."},
+                new ButtonInfo { buttonText = "Save Custom Preset 10", method =() => Settings.SaveCustomPreset(10), isTogglable = false, toolTip = "Saves a custom preset."},
+                new ButtonInfo { buttonText = "Load Custom Preset 10", method =() => Settings.LoadCustomPreset(10), isTogglable = false, toolTip = "Loads a custom preset."},
 
-                new ButtonInfo { buttonText = "Quick Start Mods", method = Presets.SimplePreset, isTogglable = false, toolTip = "Enables some mods that attempt to improve your experience using the menu."},
+                new ButtonInfo { buttonText = "Quick Start Mods", method = Settings.SimplePreset, isTogglable = false, toolTip = "Enables some mods that attempt to improve your experience using the menu."},
             },
 
             new[] { // Advantage Settings [21]
@@ -2759,13 +2761,13 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Play / Pause", method = Important.PauseTrack, isTogglable = false, toolTip = "Pauses or resumes the track.", hideFromArraylist = true},
                 new ButtonInfo { buttonText = "Skip Track", method = Important.SkipTrack, isTogglable = false, toolTip = "Skips the current track.", hideFromArraylist = true}
             },
-            new[] { // Room History [47]
+            new[] {
                 new ButtonInfo { buttonText = "Exit Room History", method =() => CurrentCategoryName = "Room Mods", isTogglable = false, toolTip = "Returns you back to the room mods." }
             },
-            new[] { // Menu Stats [48]
+            new[] {
                 new ButtonInfo { buttonText = "Exit Menu Stats", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page." }
             },
-            new[] { // Keyboard Settings [49]
+            new[] {
                 new ButtonInfo { buttonText = "Exit Keyboard Settings", method =() => CurrentCategoryName = "Settings", isTogglable = false, toolTip = "Returns you back to the settings menu." },
                 new ButtonInfo { buttonText = "Keyboard Preview", enableMethod =() => KeyboardSettings.SetPreview(true), disableMethod =() => KeyboardSettings.SetPreview(false), toolTip = "Spawns the VR Keyboard so you can live test your settings." },
                 new ButtonInfo { buttonText = "Keyboard Theme", overlapText = "Keyboard Theme <color=grey>[</color><color=green>Follow Menu</color><color=grey>]</color>", method =() => KeyboardSettings.CycleTheme(true), enableMethod =() => KeyboardSettings.CycleTheme(true), disableMethod =() => KeyboardSettings.CycleTheme(false), incremental = true, isTogglable = false, toolTip = "Changes the VR Keyboard color theme." },
@@ -2778,7 +2780,7 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Keyboard Key Animation", enabled = true, enableMethod =() => KeyboardSettings.SetKeyAnimation(true), disableMethod =() => KeyboardSettings.SetKeyAnimation(false), toolTip = "Toggles the press animation on VR Keyboard keys." },
                 new ButtonInfo { buttonText = "Reset Keyboard Settings", method = KeyboardSettings.ResetAll, isTogglable = false, toolTip = "Resets all VR Keyboard customizations to defaults." }
             },
-            new[] { // Competitive [50]
+            new[] {
                 new ButtonInfo { buttonText = "Exit Competitive", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page." },
                 new ButtonInfo { buttonText = "Unlock Competitive Queue", method =() => GorillaComputer.instance.CompQueueUnlockButtonPress(), isTogglable = false, toolTip = "Permanently unlocks the competitive queue."},
                 new ButtonInfo { buttonText = "Change Queue to Competitive", overlapText = "Change Queue <color=grey>[</color><color=green>Competitive</color><color=grey>]</color>", method =() => GorillaComputer.instance.currentQueue = "COMPETITIVE", isTogglable = false, toolTip = "Changes your queue to competitive."},
@@ -2794,7 +2796,7 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Grounded Pull Mod <color=grey>[</color><color=green>G</color><color=grey>]</color>", overlapText = "Grounded Pull Mod <color=grey>[</color><color=green>G</color><color=grey>]</color> <color=grey>[</color><color=green>X</color><color=grey>]</color>", method = Movement.GroundedPullMod, toolTip = "Pulls you smoothly only while grounded with grip held."},
                 new ButtonInfo { buttonText = "Proximity Player Cam", method = Visuals.ProximityPlayerCam, disableMethod = Visuals.DisableProximityPlayerCam, toolTip = "Shows the nearest nearby player's view in the top-right of your eye when they are close." }
             },
-            new[] { // Competitive Settings [51]
+            new[] {
                 new ButtonInfo { buttonText = "Exit Competitive Settings", method =() => CurrentCategoryName = "Settings", isTogglable = false, toolTip = "Returns you back to the settings menu." },
                 new ButtonInfo { buttonText = "Left Hand Wall Walk", method =() => Movement.leftWallWalk = true, disableMethod =() => Movement.leftWallWalk = false, toolTip = "Swaps the wall walk mod to your left hand."},
                 new ButtonInfo { buttonText = "Both Hands Wall Walk", method =() => Movement.bothWallWalk = true, disableMethod =() => Movement.bothWallWalk = false, toolTip = "Allows you to use wall walk with both of your hands."},
@@ -2803,7 +2805,7 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
                 new ButtonInfo { buttonText = "Change Auto Branch Speed", overlapText = "Change Auto Branch Speed <color=grey>[</color><color=green>Normal</color><color=grey>]</color>", method =() => Movement.ChangeAutoBranchSpeed(), enableMethod =() => Movement.ChangeAutoBranchSpeed(), disableMethod =() => Movement.ChangeAutoBranchSpeed(false), incremental = true, isTogglable = false, toolTip = "Changes the speed of the Auto Branch mod."},
                 new ButtonInfo { buttonText = "Change Proximity Cam Range", overlapText = "Proximity Cam Range <color=grey>[</color><color=green>12m</color><color=grey>]</color>", method =() => Visuals.ChangeProximityCamRange(), enableMethod =() => Visuals.ChangeProximityCamRange(), disableMethod =() => Visuals.ChangeProximityCamRange(false), incremental = true, isTogglable = false, toolTip = "Changes the detection range of Proximity Player Cam." }
             },
-            new[] { // Themes
+            new[] {
                 new ButtonInfo { buttonText = "Exit Themes", method = ThemeBrowser.Back, isTogglable = false },
                 new ButtonInfo { buttonText = "Previous Theme", method = () => ThemeBrowser.Move(-1), isTogglable = false },
                 new ButtonInfo { buttonText = "Next Theme", method = () => ThemeBrowser.Move(1), isTogglable = false },

@@ -200,7 +200,8 @@ namespace iiMenu.Menu
                 $"Error with Settings.LoadPCControls() at {exc.StackTrace}: {exc.Message}");
             }
 
-            if (new DirectoryInfo(Path.Combine(GetGamePath(), "iiMenu", "Resources", "Bundles")).CreationTime >= DateTime.Now.AddYears(1))
+            var menuDirectory = new DirectoryInfo(Path.Combine(GetGamePath(), PluginInfo.BaseDirectory));
+            if (menuDirectory.Exists && menuDirectory.CreationTime <= DateTime.Now.AddYears(-1))
                 AchievementManager.UnlockAchievement(new AchievementManager.Achievement
                 {
                     name = "Veteran",
@@ -239,6 +240,7 @@ namespace iiMenu.Menu
 
         public static void Prefix()
         {
+            if (!Plugin.MenuReady) return;
             FrameProfiler.Begin("Menu");
 
             RefreshLivePage();
@@ -1832,6 +1834,7 @@ namespace iiMenu.Menu
         private static readonly List<string> postActions = new List<string>();
         public static void Postfix()
         {
+            if (!HasLoaded || !Plugin.MenuReady) return;
             try
             {
                 foreach (string buttonName in postActions)
@@ -3112,7 +3115,12 @@ namespace iiMenu.Menu
             musicTitle = musicArtist = null;
             musicPlayIcon = null;
             lastMusicTrack = null;
-            noticeStarted = true;
+            if (!noticeStarted)
+            {
+                noticeStarted = true;
+                if (File.Exists(NoticeAcceptedPath))
+                    noticeStage = 2;
+            }
             layout = null;
             themed = null;
             keyboardInputObject = null;
@@ -5446,6 +5454,7 @@ namespace iiMenu.Menu
         }
 
         public static List<PromptData> prompts = new List<PromptData>();
+        private static readonly string NoticeAcceptedPath = $"{PluginInfo.BaseDirectory}/iiMenu_NoticeAccepted.txt";
         private static bool noticeStarted;
         private static bool noticeStickHeld;
         private static int noticeStage;
@@ -5817,7 +5826,15 @@ we are not ""ii's stupid menu"".
                 Destroy(gunPointerCollider);
 
             float visualScale = scaleWithPlayer ? GTPlayer.Instance.scale : 1f;
-            StartPosition = RebornGun.Pose(GunTransform, Up, EndPosition, visualScale, StartPosition);
+            Vector3 gripCenter = GunTransform.position;
+            if (!RebornGun.PointerOnly && GiveGunTarget == null)
+            {
+                var local = VRRig.LocalRig;
+                var palm = local ? (SwapGunHand ? local.leftHandTransform : local.rightHandTransform) : null;
+                gripCenter = local && local.enabled && palm ? palm.position :
+                    ControllerUtilities.GetTrueHandPosition(SwapGunHand).position;
+            }
+            StartPosition = RebornGun.Pose(gripCenter, Up, EndPosition, visualScale, StartPosition);
             if (disableGunLine) return (Ray, GunPointer);
             if (GunLine == null)
             {
@@ -7233,8 +7250,9 @@ we are not ""ii's stupid menu"".
         private static void OnLeaveRoom()
         {
             latestJoinedPlayer = null;
+            Movement.ResetAutoHide();
             Movement.ResetSinkingRig();
-            PlayerExtras.Clear();
+            Visuals.ClearPlayerExtras();
             if (!inRoomStatus)
                 return;
 
@@ -7749,6 +7767,8 @@ we are not ""ii's stupid menu"".
                 if (!fromMenu || (!reread && buttonText != "Accept Prompt") || !menu || Time.unscaledTime < nextNoticeClick) return;
                 nextNoticeClick = Time.unscaledTime + .45f;
                 noticeStage = reread ? 0 : noticeStage + 1;
+                if (noticeStage >= 2)
+                    try { Directory.CreateDirectory(PluginInfo.BaseDirectory); File.WriteAllText(NoticeAcceptedPath, "accepted"); } catch { }
                 joystickButtonSelected = 0;
                 if (!clickGUI) ReloadMenu();
                 return;
@@ -8167,9 +8187,10 @@ we are not ""ii's stupid menu"".
             RebornNotices.Release();
             TranslationManager.Release();
             RebornPanels.ReleaseIcons();
-            RandomMods.Stop();
+            Fun.StopRandomMods();
+            Movement.ResetAutoHide();
             Movement.ResetSinkingRig();
-            PlayerExtras.Clear();
+            Visuals.ClearPlayerExtras();
             ThemeBrowser.Release();
             ThemedMenu.Release();
             RebornLayout.Release();
@@ -8325,7 +8346,12 @@ we are not ""ii's stupid menu"".
             foreach (TMP_FontAsset font in new[] { AgencyFB, FreeSans, Candara, ComicSans, 
                 CascadiaMono, Anton, Minecraft, MSGothic, OpenDyslexic, SimSun, Taiko, 
                 Terminal, Utopium, DejaVuSans })
-                font.fallbackFontAssetTable.Add(LiberationSans);
+            {
+                if (!font || !LiberationSans || font == LiberationSans) continue;
+                font.fallbackFontAssetTable ??= new List<TMP_FontAsset>();
+                if (!font.fallbackFontAssetTable.Contains(LiberationSans))
+                    font.fallbackFontAssetTable.Add(LiberationSans);
+            }
         }
 
         // ReSharper disable once StaticMemberInitializerReferesToMemberBelow

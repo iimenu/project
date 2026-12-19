@@ -45,7 +45,7 @@ namespace iiMenu.Menu
             var instance = asset.Create();
             if (!instance)
             {
-                RebornLayout.SelectAssetMenu(true);
+                if (asset.Failed) RebornLayout.SelectAssetMenu(true);
                 return null;
             }
             var carrier = new GameObject("Theme space").transform;
@@ -328,6 +328,7 @@ namespace iiMenu.Menu
         static void ColorFace(Renderer renderer, Color color)
         {
             Tint.SetColor("_Color", color);
+            Tint.SetColor("_BaseColor", color);
             renderer.SetPropertyBlock(Tint);
         }
 
