@@ -29,6 +29,7 @@ namespace iiMenu
         public static Plugin instance;
         public static ManualLogSource PluginLogger => instance?.Logger;
         public static bool FirstLaunch;
+        public static bool LoadedByLoader { get; set; }
 
         private void Awake()
         {

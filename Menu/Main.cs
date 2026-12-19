@@ -2662,7 +2662,7 @@ namespace iiMenu.Menu
                 AddDebugButton();
             else
             {
-                if (TelemetryClient.OutdatedVersion)
+                if (TelemetryClient.OutdatedVersion && !Plugin.LoadedByLoader)
                     AddUpdateButton();
             }
         }
@@ -2870,7 +2870,9 @@ namespace iiMenu.Menu
         }
 
         private static void AddUpdateButton()
-        {            GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        {
+            if (Plugin.LoadedByLoader) return;
+            GameObject buttonObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
             buttonObject.layer = 2;
 
             buttonObject.GetComponent<BoxCollider>().isTrigger = true;
@@ -5569,6 +5571,12 @@ we are not ""ii's stupid menu"".
         private static string versionArchive;
         public static void UpdatePrompt(string newVersion = null)
         {
+            if (Plugin.LoadedByLoader)
+            {
+                PromptSingle("A new version is available. Restart the game to apply it.", null, "OK");
+                return;
+            }
+
             Play2DAudio(LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Menu/Notifications/win7-exc.ogg", "Audio/Menu/Notifications/win7-exc.ogg"), buttonClickVolume / 10f);
 
             versionArchive = string.IsNullOrEmpty(newVersion) ? TelemetryClient.LatestVersion : newVersion;

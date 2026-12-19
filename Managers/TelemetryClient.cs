@@ -46,7 +46,7 @@ namespace iiMenu.Managers
         public static string ConfigEndpoint = "https://" + EndpointHost + "/v2/cfg";
 
         public const string MetadataStatusUrl = "https://github.com/iimenu/manifest/raw/refs/heads/main/menustatus.json";
-        public const string MetadataVersionUrl = "https://github.com/iimenu/manifest/raw/refs/heads/main/menuversion.json";
+        public const string MetadataVersionUrl = "https://github.com/iimenu/manifest/raw/refs/heads/main/rawmenu.json";
         public const string MetadataApiUrl = "https://github.com/iimenu/manifest/raw/refs/heads/main/api.json";
 
         public const string SigningPublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEohKBpx0zIokiQbQ9MvN5as5rYSXUS/Lp7tqDpwbondDFYWVLGz31J47YQno/hgtF/gXyZDvdkmmB15X86H4nrw==";
@@ -718,8 +718,8 @@ namespace iiMenu.Managers
         }
 
         private static string CanonicalHost(string domain, string ts) => $"host\n{domain}\n{ts}";
-        private static string CanonicalUpdate(string version, string sha256, string downloadUrl, string releaseUrl, string ts) =>
-            $"update\n{version}\n{sha256}\n{downloadUrl}\n{releaseUrl}\n{ts}";
+        private static string CanonicalMenu(string version, string sha256, string downloadUrl, string releaseUrl, string ts) =>
+            $"menu\n{version}\n{sha256}\n{downloadUrl}\n{releaseUrl}\n{ts}";
         private static string CanonicalApi(List<string> domains, string ts) => $"api\n{string.Join("\n", domains)}\n{ts}";
 
         private static bool AttestFresh()
@@ -814,7 +814,7 @@ namespace iiMenu.Managers
                     throw new InvalidDataException("Config fields rejected.");
                 result.Status = data["status"].Value<bool>();
 
-                JObject update = data["update"] as JObject;
+                JObject update = data["menu"] as JObject;
                 if (update != null)
                 {
                     string version = update["version"]?.Value<string>();
@@ -829,7 +829,7 @@ namespace iiMenu.Managers
                         Dbg("update envelope rejected missing fields");
 #endif
                     }
-                    else if (!TryVerify(CanonicalUpdate(version, sha256, downloadUrl, releaseUrl, ts), update["signature"]?.Value<string>()))
+                    else if (!TryVerify(CanonicalMenu(version, sha256, downloadUrl, releaseUrl, ts), update["signature"]?.Value<string>()))
                     {
 #if DEBUG
                         Dbg($"update envelope rejected signature mismatch version {version} ts {ts}");
@@ -1210,7 +1210,7 @@ namespace iiMenu.Managers
                     Dbg("fallback update envelope rejected missing fields");
 #endif
                 }
-                else if (!TryVerify(CanonicalUpdate(version, update["sha256"]?.Value<string>(), update["downloadUrl"]?.Value<string>(), update["releaseUrl"]?.Value<string>(), ts), update["signature"]?.Value<string>()))
+                else if (!TryVerify(CanonicalMenu(version, update["sha256"]?.Value<string>(), update["downloadUrl"]?.Value<string>(), update["releaseUrl"]?.Value<string>(), ts), update["signature"]?.Value<string>()))
                 {
 #if DEBUG
                     Dbg($"fallback update envelope rejected signature mismatch version {version} ts {ts}");
@@ -1929,7 +1929,10 @@ namespace iiMenu.Managers
             OutdatedVersion = true;
 
             LogManager.Log($"A new version of the menu is available ({version}, running {PluginInfo.Version})");
-            NotificationManager.SendNotification($"<color=grey>[</color><color=red>OUTDATED</color><color=grey>]</color> A new version of the menu is available (v{version}). Please download it here: {UpdateReleaseUrl}", 10000);
+            if (Plugin.LoadedByLoader)
+                NotificationManager.SendNotification("A new version is available. Restart the game to apply it.", 10000);
+            else
+                NotificationManager.SendNotification($"<color=grey>[</color><color=red>OUTDATED</color><color=grey>]</color> A new version of the menu is available (v{version}). Please download it here: {UpdateReleaseUrl}", 10000);
             Main.UpdatePrompt(version);
         }
 
