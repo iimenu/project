@@ -138,11 +138,7 @@ namespace iiMenu
             float delay = 3f;
             while (loader && !MenuReady)
             {
-                bool? ready = null;
-                MenuBundleDownloads.Request("iimenu", success => ready = success);
-                while (!ready.HasValue) yield return null;
-                if (!loader) yield break;
-                if (ready.Value && Utilities.AssetUtilities.LoadAsset<GameObject>("UI"))
+                if (Utilities.AssetUtilities.LoadAsset<GameObject>("UI"))
                 {
                     loader.AddComponent<UI>();
                     MenuReady = true;

@@ -40,7 +40,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Resources\Bundles\*" Exclude="Resources\Bundles\iimenu;Resources\Bundles\hamburbur.bundle;Resources\Bundles\sakura.bundle;Resources\Bundles\untitled.bundle;Resources\Bundles\rebornmenu.bundle" LogicalName="iiMenu.Resources.Bundles.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Resources\Bundles\*" Exclude="Resources\Bundles\hamburbur.bundle;Resources\Bundles\sakura.bundle;Resources\Bundles\untitled.bundle;Resources\Bundles\rebornmenu.bundle" LogicalName="iiMenu.Resources.Bundles.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

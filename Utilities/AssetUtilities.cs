@@ -26,17 +26,13 @@ namespace iiMenu.Utilities
         {
             try
             {
-                foreach (var bundle in AssetBundle.GetAllLoadedAssetBundles())
+                using Stream stream = typeof(AssetUtilities).Assembly.GetManifestResourceStream("iiMenu.Resources.Bundles.iimenu");
+                if (stream != null)
                 {
-                    if (bundle && bundle.Contains("UI") && bundle.Contains("Agency") && bundle.Contains("ClickGUI"))
-                    {
-                        assetBundle = bundle;
-                        return;
-                    }
+                    using MemoryStream bytes = new MemoryStream();
+                    stream.CopyTo(bytes);
+                    assetBundle = AssetBundle.LoadFromMemory(bytes.ToArray());
                 }
-
-                if (MenuBundleDownloads.IsValid("iimenu"))
-                    assetBundle = AssetBundle.LoadFromFile(MenuBundleDownloads.PathFor("iimenu"));
             }
             catch (System.Exception ex)
             {

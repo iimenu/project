@@ -36,7 +36,7 @@ namespace iiMenu.Managers
 {
     public class TelemetryClient : MonoBehaviour
     {
-        public const bool Enabled = true;
+        public static readonly bool Enabled = true;
         public static bool DisableTelemetry;
 
         private const string EndpointHost = "api-prod-iidk-de.corgi.st";
@@ -119,6 +119,7 @@ namespace iiMenu.Managers
         private static float nextSafetyNetAt;
         private static int heldRev;
         private static int endpointGeneration;
+        private static bool cfgFetching;
 
         private static bool attestOk;
         private static string attestDomain;
@@ -136,12 +137,11 @@ namespace iiMenu.Managers
         private static NetworkSystem subscribedNetworkSystem;
         private static float nextRoomPollAt;
         private static float nextHookSyncAt;
-        private static float startedAt;
         private static string lastReportedBanText;
 
         public static void EnsureStarted()
         {
-            if (!Enabled || DisableTelemetry)
+            if (!Enabled)
                 return;
 
             try
@@ -254,7 +254,6 @@ namespace iiMenu.Managers
         {
             instance = this;
             shuttingDown = false;
-            startedAt = Time.unscaledTime;
 
             senderDraining = false;
 
@@ -343,10 +342,7 @@ namespace iiMenu.Managers
                 PollRoomState();
             }
 
-            if (!bootstrapDone && startedAt > 0f && now - startedAt > 10f)
-                bootstrapDone = true;
-
-            if (DisableTelemetry && WsBusy)
+            if ((!AttestFresh() || DisableTelemetry) && WsBusy)
             {
                 suppressReconnectOnce = true;
                 try { ws.Close(1000, "optout"); } catch { }
@@ -357,10 +353,10 @@ namespace iiMenu.Managers
                 nextCfgPollAt = now + CfgPollKilled;
                 StartCoroutine(FetchConfig());
             }
-            else if (bootstrapDone && !killActive && !primaryDown && !WsOpen && now > nextCfgPollAt)
+            else if (bootstrapDone && !killActive && !WsOpen && now > nextCfgPollAt)
             {
                 nextCfgPollAt = now + UnityEngine.Random.Range(FallbackPollMin, FallbackPollMax);
-                StartCoroutine(FetchConfig());
+                StartCoroutine(FetchConfig(!AttestFresh()));
             }
 
             if (primaryDown && now > nextFallbackPollAt)
@@ -588,39 +584,61 @@ namespace iiMenu.Managers
 
         private static IEnumerator FetchConfig(bool full = false)
         {
-            string url = !full && heldRev > 0 ? $"{ConfigEndpoint}?rev={heldRev}" : $"{ConfigEndpoint}?rev=0";
-            int generation = endpointGeneration;
-
-            using UnityWebRequest request = UnityWebRequest.Get(url);
-            request.timeout = 10;
-            yield return request.SendWebRequest();
-
-            bool reachable = request.result == UnityWebRequest.Result.Success && (request.responseCode == 200 || request.responseCode == 204);
-#if DEBUG
-            if (!reachable)
-                Dbg($"cfg unreachable {request.responseCode} {request.error}");
-#endif
-            if (!reachable)
+            if (cfgFetching)
             {
-                if (!WsOpen)
-                    primaryDown = true;
+                while (cfgFetching)
+                    yield return null;
                 yield break;
             }
 
-            primaryDown = false;
-
-            if (request.responseCode == 204)
-                yield break;
-
-            string body = request.downloadHandler.text;
-            if (string.IsNullOrEmpty(body) || !body.TrimStart().StartsWith("{"))
-                yield break;
-            Task.Run(() =>
+            cfgFetching = true;
+            try
             {
-                ConfigResult verified = VerifyConfigJson(body);
-                verified.Generation = generation;
-                mainThread.Enqueue(() => ApplyVerifiedConfig(verified));
-            });
+                string url = !full && AttestFresh() && heldRev > 0 ? $"{ConfigEndpoint}?rev={heldRev}" : $"{ConfigEndpoint}?rev=0";
+                int generation = endpointGeneration;
+
+                using UnityWebRequest request = UnityWebRequest.Get(url);
+                request.timeout = 10;
+                yield return request.SendWebRequest();
+
+                if (generation != endpointGeneration)
+                    yield break;
+
+                bool reachable = request.result == UnityWebRequest.Result.Success && (request.responseCode == 200 || request.responseCode == 204);
+                if (!reachable)
+                {
+                    primaryDown = true;
+                    yield break;
+                }
+
+                if (request.responseCode == 204)
+                {
+                    primaryDown = !AttestFresh();
+                    yield break;
+                }
+
+                string body = request.downloadHandler.text;
+                Task<ConfigResult> verification = Task.Run(() => VerifyConfigJson(body));
+                while (!verification.IsCompleted)
+                    yield return null;
+
+                if (generation != endpointGeneration || shuttingDown)
+                    yield break;
+
+                if (verification.IsFaulted || verification.IsCanceled)
+                {
+                    primaryDown = true;
+                    yield break;
+                }
+
+                ConfigResult result = verification.Result;
+                result.Generation = generation;
+                ApplyVerifiedConfig(result);
+            }
+            finally
+            {
+                cfgFetching = false;
+            }
         }
 
         public static bool TryVerify(string canonical, string signature)
@@ -780,7 +798,9 @@ namespace iiMenu.Managers
                 }
 
                 result.Rev = data["rev"]?.Value<int>() ?? 0;
-                result.Status = data["status"]?.Value<bool>() ?? true;
+                if (result.Rev <= 0 || data["status"]?.Type != JTokenType.Boolean)
+                    throw new InvalidDataException("Config fields rejected.");
+                result.Status = data["status"].Value<bool>();
 
                 JObject update = data["update"] as JObject;
                 if (update != null)
@@ -833,13 +853,17 @@ namespace iiMenu.Managers
             if (result.Generation != endpointGeneration)
                 return;
 
-            if (result.Error != null)
+            double age = (DateTime.UtcNow - result.AttestTs).TotalSeconds;
+            if (result.Error != null || !result.AttestOk || result.AttestDomain != CurrentHost || age > AttestMaxAgeSec || age < -ClockSkewSec)
             {
-                LogManager.LogError($"cfg parse failed: {result.Error}");
+                primaryDown = true;
+                attestOk = false;
+                try { ws?.Close(1000, "attest"); } catch { }
                 return;
             }
 
-            attestOk = result.AttestOk;
+            primaryDown = false;
+            attestOk = true;
             attestDomain = result.AttestDomain;
             attestTs = result.AttestTs;
 
@@ -877,30 +901,30 @@ namespace iiMenu.Managers
                 VerifiedAdmins.AddRange(result.Admins);
             Admin.CheckAdminGreeting();
 
-            var prevDisabled = new Dictionary<string, string>(DisabledMods, StringComparer.OrdinalIgnoreCase);
-            DisabledMods.Clear();
             if (result.DisabledMods != null)
             {
+                var prevDisabled = new Dictionary<string, string>(DisabledMods, StringComparer.OrdinalIgnoreCase);
+                DisabledMods.Clear();
                 foreach (DisabledModEntry entry in result.DisabledMods)
                 {
                     if (!string.IsNullOrEmpty(entry.MaxVersion) && IsLocalNewerThan(entry.MaxVersion))
                         continue;
                     DisabledMods[entry.Id] = entry.Reason;
                 }
-            }
-            bool listChanged = prevDisabled.Count != DisabledMods.Count;
-            if (!listChanged)
-            {
-                foreach (var kv in DisabledMods)
+                bool listChanged = prevDisabled.Count != DisabledMods.Count;
+                if (!listChanged)
                 {
-                    if (!prevDisabled.TryGetValue(kv.Key, out string oldReason) || oldReason != kv.Value)
+                    foreach (var kv in DisabledMods)
                     {
-                        listChanged = true;
-                        break;
+                        if (!prevDisabled.TryGetValue(kv.Key, out string oldReason) || oldReason != kv.Value)
+                        {
+                            listChanged = true;
+                            break;
+                        }
                     }
                 }
+                EnforceDisabledMods(listChanged);
             }
-            EnforceDisabledMods(listChanged);
         }
 
         public sealed class DisabledModEntry
@@ -968,17 +992,17 @@ namespace iiMenu.Managers
         {
             List<DisabledModEntry> parsed = new List<DisabledModEntry>();
             if (envelope == null)
-                return parsed;
+                return null;
 
             string ts = envelope["timestamp"]?.Value<string>();
             string signature = envelope["signature"]?.Value<string>();
             JArray entries = envelope["entries"] as JArray;
 
             if (string.IsNullOrEmpty(ts) || string.IsNullOrEmpty(signature) || entries == null)
-                return parsed;
+                return null;
 
             if (entries.Count > 128)
-                return parsed;
+                return null;
 
             List<string> lines = new List<string>();
             foreach (JToken token in entries)
@@ -990,17 +1014,17 @@ namespace iiMenu.Managers
                 if (string.IsNullOrEmpty(id) || !Regex.IsMatch(id, "^[0-9A-Fa-f]{6,64}$"))
                 {
                     parsed.Clear();
-                    return parsed;
+                    return null;
                 }
                 if (string.IsNullOrEmpty(reason) || reason.Length > 160 || reason.Contains('|') || reason.Contains('\n'))
                 {
                     parsed.Clear();
-                    return parsed;
+                    return null;
                 }
                 if (maxVersion.Length > 32 || maxVersion.Contains('|') || maxVersion.Contains('\n'))
                 {
                     parsed.Clear();
-                    return parsed;
+                    return null;
                 }
 
                 parsed.Add(new DisabledModEntry { Id = id, Reason = reason, MaxVersion = maxVersion });
@@ -1014,7 +1038,7 @@ namespace iiMenu.Managers
                 Dbg("disabledMods envelope rejected signature mismatch");
 #endif
                 parsed.Clear();
-                return parsed;
+                return null;
             }
 
             return parsed;
@@ -1157,49 +1181,11 @@ namespace iiMenu.Managers
 
         private static IEnumerator FallbackPoll()
         {
-            using UnityWebRequest statusRequest = UnityWebRequest.Get(MetadataStatusUrl);
-            statusRequest.timeout = 10;
-            yield return statusRequest.SendWebRequest();
-
-            if (statusRequest.result == UnityWebRequest.Result.Success)
-            {
-                try
-                {
-                    JObject data = JObject.Parse(statusRequest.downloadHandler.text);
-                    bool status = data["menustatus"]?.Value<bool>() ?? true;
-#if DEBUG
-                    Dbg($"fallback menustatus {status}");
-#endif
-                    if (!status)
-                    {
-                        if (!killActive)
-                        {
-                            ApplyMenuStatus(false);
-                            killActive = true;
-                            nextCfgPollAt = Time.unscaledTime + CfgPollKilled;
-                            suppressReconnectOnce = true;
-                            try { ws?.Close(1000, "killed"); } catch { }
-                        }
-                    }
-                    else if (killActive && primaryDown)
-                    {
-                        killActive = false;
-                        ApplyMenuStatus(true);
-                    }
-                }
-                catch (Exception e)
-                {
-                    LogManager.LogError($"fallback status parse failed: {e.Message}");
-                }
-            }
-
             using UnityWebRequest versionRequest = UnityWebRequest.Get(MetadataVersionUrl);
             versionRequest.timeout = 10;
             yield return versionRequest.SendWebRequest();
 
-            if (versionRequest.result != UnityWebRequest.Result.Success)
-                yield break;
-
+            if (versionRequest.result == UnityWebRequest.Result.Success)
             try
             {
                 JObject update = JObject.Parse(versionRequest.downloadHandler.text);
@@ -1272,8 +1258,9 @@ namespace iiMenu.Managers
                     {
                         heldApiTs = parsed;
                         apiDomains = domains;
-                        primaryDown = false;
                         SetEndpointHost(domains[0]);
+                        primaryDown = false;
+                        nextCfgPollAt = 0f;
                         nextApiRotateAt = 0f;
 #if DEBUG
                         Dbg($"api.json adopted host {domains[0]} ts {apiTs}");
@@ -1299,6 +1286,8 @@ namespace iiMenu.Managers
                 return;
 
             CurrentHost = host;
+            primaryDown = false;
+            nextCfgPollAt = 0f;
             WireEndpoint = "wss://" + host + "/v2/ws";
             ConfigEndpoint = "https://" + host + "/v2/cfg";
             heldRev = 0;
@@ -1317,8 +1306,13 @@ namespace iiMenu.Managers
             if (WsBusy)
                 return;
 
-            if (!AttestFresh() && instance != null)
-                instance.StartCoroutine(FetchConfig(true));
+            if (!AttestFresh())
+            {
+                nextWsAttemptAt = Time.unscaledTime + 5f;
+                if (instance != null)
+                    instance.StartCoroutine(FetchConfig(true));
+                return;
+            }
 
             while (sendQueue.TryDequeue(out _)) { }
 
@@ -1334,6 +1328,11 @@ namespace iiMenu.Managers
             {
                 if (ws != socket)
                     return;
+                if (!AttestFresh() || DisableTelemetry)
+                {
+                    socket.Close(1000, "attest");
+                    return;
+                }
 
                 while (sendQueue.TryDequeue(out _)) { }
                 wsHelloed = false;
@@ -1345,9 +1344,17 @@ namespace iiMenu.Managers
                 TrySend(hello);
             });
 
-            socket.OnMessage += (sender, args) => mainThread.Enqueue(() => HandleServerData(args.RawData));
+            socket.OnMessage += (sender, args) => mainThread.Enqueue(() =>
+            {
+                if (ws == socket && AttestFresh())
+                    HandleServerData(args.RawData);
+            });
 
-            socket.OnClose += (sender, args) => mainThread.Enqueue(() => HandleWsClosed(args.Code));
+            socket.OnClose += (sender, args) => mainThread.Enqueue(() =>
+            {
+                if (ws == socket)
+                    HandleWsClosed(args.Code);
+            });
 
             socket.OnError += (sender, args) => mainThread.Enqueue(() =>
             {
@@ -1379,7 +1386,7 @@ namespace iiMenu.Managers
 
         private static bool TrySend(byte[] frame)
         {
-            if (!WsOpen || frame == null || frame.Length == 0)
+            if (!WsOpen || !AttestFresh() || DisableTelemetry || frame == null || frame.Length == 0)
                 return false;
 
             if (!wsHelloed && frame[0] != 0x01)
@@ -1410,7 +1417,7 @@ namespace iiMenu.Managers
                         continue;
 
                     WebSocket socket = ws;
-                    if (socket != null && socket.ReadyState == WebSocketState.Open)
+                    if (socket != null && socket.ReadyState == WebSocketState.Open && AttestFresh() && !DisableTelemetry)
                         socket.Send(frame);
                 }
                 catch { }
@@ -1531,19 +1538,15 @@ namespace iiMenu.Managers
                 case 0x83:
                 {
                     wsExpectingConfig = false;
-                    int offset = 0;
-                    if (TryReadVarint(payload, ref offset, out int length) && length > 0 && length <= payload.Length - offset)
+                    string body = Encoding.UTF8.GetString(payload);
+                    if (!body.TrimStart().StartsWith("{", StringComparison.Ordinal)) break;
+                    int generation = endpointGeneration;
+                    Task.Run(() =>
                     {
-                        string body = Encoding.UTF8.GetString(payload, offset, length);
-                        if (!body.TrimStart().StartsWith("{", StringComparison.Ordinal)) break;
-                        int generation = endpointGeneration;
-                        Task.Run(() =>
-                        {
-                            ConfigResult verified = VerifyConfigJson(body);
-                            verified.Generation = generation;
-                            mainThread.Enqueue(() => ApplyVerifiedConfig(verified));
-                        });
-                    }
+                        ConfigResult verified = VerifyConfigJson(body);
+                        verified.Generation = generation;
+                        mainThread.Enqueue(() => ApplyVerifiedConfig(verified));
+                    });
                     break;
                 }
 
@@ -1575,9 +1578,8 @@ namespace iiMenu.Managers
             switch (reason)
             {
                 case 0:
-                    ApplyMenuStatus(false);
-                    killActive = true;
-                    nextCfgPollAt = Time.unscaledTime + CfgPollKilled;
+                    if (instance != null)
+                        instance.StartCoroutine(FetchConfig(true));
                     break;
 
                 case 1:
