@@ -28,9 +28,10 @@ namespace iiMenu.Managers
         private string currentDevice;
         public AudioClip microphoneClip;
         private int lastSamplePosition;
-        private float step;
+        private float step = 1f;
+        private double nextFrame;
 
-        private string error;
+        private volatile string error;
 
         private float[] tempBuffer;
         private float resample;
@@ -137,7 +138,8 @@ namespace iiMenu.Managers
         public bool PostProcessClip { get; set; }
 
         public int Channels => 1;
-        public string Error => error;
+        public string Error => OutputRate > 0 ? null : "Invalid voice output rate.";
+        public string CaptureError => error;
         public string CurrentDevice => currentDevice;
 
         public static VoiceManager Instance { get; private set; }
@@ -160,23 +162,24 @@ namespace iiMenu.Managers
         public bool StartRecording(string device = null)
         {
             error = null;
-
-            if (Microphone.devices.Length == 0)
-            {
-                error = "No microphone devices found";
-                LogManager.LogWarning(error);
-                return false;
-            }
-
-            currentDevice = string.IsNullOrEmpty(device) ? Microphone.devices[0] : device;
-
-            if (Microphone.IsRecording(currentDevice))
-                Microphone.End(currentDevice);
-
-            microphoneClip = Microphone.Start(currentDevice, true, loopLength, samplingRate);
+            microphoneClip = null;
             lastSamplePosition = 0;
             step = samplingRate / (float)OutputRate;
-            return true;
+            try
+            {
+                var devices = Microphone.devices;
+                if (devices.Length == 0)
+                    throw new InvalidOperationException("No microphone devices found");
+                currentDevice = string.IsNullOrEmpty(device) ? devices[0] : device;
+                if (Microphone.IsRecording(currentDevice))
+                    Microphone.End(currentDevice);
+                microphoneClip = Microphone.Start(currentDevice, true, loopLength, samplingRate);
+                if (microphoneClip != null) return true;
+                error = "Microphone capture did not start on " + currentDevice;
+            }
+            catch (Exception ex) { error = "Microphone capture failed: " + ex.Message; }
+            LogManager.LogWarning(error);
+            return false;
         }
 
         /// <summary>
@@ -223,7 +226,7 @@ namespace iiMenu.Managers
 
             int channels = clip.channels;
             float[] raw = new float[clip.samples * channels];
-            clip.GetData(raw, 0);
+            if (raw.Length == 0 || !clip.GetData(raw, 0)) return Guid.Empty;
 
             float[] mono = new float[clip.samples];
             if (channels == 1)
@@ -285,7 +288,7 @@ namespace iiMenu.Managers
             int sourceSamples = source.samples;
 
             float[] sourceData = new float[sourceSamples * channels];
-            source.GetData(sourceData, 0);
+            if (!source.GetData(sourceData, 0)) throw new InvalidOperationException("Cannot read audio for resampling.");
 
             int targetSamples = Mathf.CeilToInt(source.length * sampleRate);
             float[] targetData = new float[targetSamples * channels];
@@ -311,7 +314,7 @@ namespace iiMenu.Managers
                 false
             );
 
-            resampled.SetData(targetData, 0);
+            if (!resampled.SetData(targetData, 0)) throw new InvalidOperationException("Cannot write resampled audio.");
             return resampled;
         }
 
@@ -342,27 +345,40 @@ namespace iiMenu.Managers
         // this is automatically called by photon
         public bool Read(float[] buffer)
         {
-            if (microphoneClip == null || string.IsNullOrEmpty(currentDevice)) return false;
-
+            if (buffer.Length == 0) return false;
+            if (OutputRate <= 0) return false;
             int samples = Mathf.CeilToInt(buffer.Length * step);
-            int pos = Microphone.GetPosition(currentDevice);
-            int available = (pos < lastSamplePosition) ? microphoneClip.samples - lastSamplePosition + pos : pos - lastSamplePosition;
-            if (available < samples) return false;
-
+            bool captured = false;
             if (tempBuffer == null || tempBuffer.Length != samples)
                 tempBuffer = new float[samples];
 
-            int remaining = microphoneClip.samples - lastSamplePosition;
-            if (remaining >= samples)
-                microphoneClip.GetData(tempBuffer, lastSamplePosition);
-            else
+            if (microphoneClip != null && !string.IsNullOrEmpty(currentDevice))
             {
-                microphoneClip.GetData(tempBuffer, lastSamplePosition);
-                int wrap = samples - remaining;
-                float[] wrapBuffer = new float[wrap];
-                microphoneClip.GetData(wrapBuffer, 0);
-                Array.Copy(wrapBuffer, 0, tempBuffer, remaining, wrap);
+                try
+                {
+                    int pos = Microphone.GetPosition(currentDevice);
+                    int capacity = microphoneClip.samples;
+                    int available = (pos - lastSamplePosition + capacity) % capacity;
+                    if (pos >= 0 && available >= samples)
+                    {
+                        captured = microphoneClip.GetData(tempBuffer, lastSamplePosition);
+                        lastSamplePosition = (lastSamplePosition + samples) % capacity;
+                        error = captured ? null : "Cannot read microphone samples.";
+                    }
+                    else if (pos < 0) error = "Microphone capture stopped.";
+                }
+                catch (Exception ex) { error = "Microphone read failed: " + ex.Message; }
             }
+
+            double now = (double)System.Diagnostics.Stopwatch.GetTimestamp() / System.Diagnostics.Stopwatch.Frequency;
+            double duration = (double)buffer.Length / OutputRate;
+            if (!captured)
+            {
+                if (audioClips.Count == 0 || now < nextFrame) return false;
+                Array.Clear(tempBuffer, 0, samples);
+                nextFrame = (nextFrame < now - duration ? now : nextFrame) + duration;
+            }
+            else nextFrame = now + duration;
 
             bool anyClipMutes = false;
             for (int j = 0; j < audioClips.Count; j++)
@@ -414,7 +430,6 @@ namespace iiMenu.Managers
                     postProcess?.Invoke(buffer);
             }
 
-            lastSamplePosition = (lastSamplePosition + samples) % microphoneClip.samples;
             return true;
         }
 

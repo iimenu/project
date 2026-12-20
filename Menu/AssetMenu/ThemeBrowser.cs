@@ -7,6 +7,43 @@ using UnityEngine.UI;
 
 namespace iiMenu.Menu
 {
+    internal sealed class MenuPlate : MaskableGraphic
+    {
+        internal const float ButtonDepth = 9f;
+        internal const float BodyDepth = 12f;
+        internal float thickness;
+
+        protected override void OnPopulateMesh(VertexHelper mesh)
+        {
+            mesh.Clear();
+            var r = rectTransform.rect;
+            var bl = new Vector3(r.xMin,r.yMin);
+            var tl = new Vector3(r.xMin,r.yMax);
+            var tr = new Vector3(r.xMax,r.yMax);
+            var br = new Vector3(r.xMax,r.yMin);
+            var back = Vector3.forward * thickness;
+
+            void Face(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float shade)
+            {
+                int start = mesh.currentVertCount;
+                Color32 tint = new Color(color.r * shade, color.g * shade, color.b * shade, color.a);
+                mesh.AddVert(a,tint,Vector2.zero);
+                mesh.AddVert(b,tint,Vector2.up);
+                mesh.AddVert(c,tint,Vector2.one);
+                mesh.AddVert(d,tint,Vector2.right);
+                mesh.AddTriangle(start,start+1,start+2);
+                mesh.AddTriangle(start,start+2,start+3);
+            }
+
+            Face(br+back,tr+back,tl+back,bl+back,.65f);
+            Face(bl+back,tl+back,tl,bl,.72f);
+            Face(br,tr,tr+back,br+back,.72f);
+            Face(tl,tl+back,tr+back,tr,.88f);
+            Face(bl+back,bl,br,br+back,.55f);
+            Face(bl,tl,tr,br,1f);
+        }
+    }
+
     internal sealed class ThemeBrowser : MonoBehaviour
     {
         static ThemeBrowser current;
@@ -149,6 +186,24 @@ namespace iiMenu.Menu
             image.raycastTarget = false;
             return t;
         }
+        internal static RectTransform SolidPlate(Transform parent,float x,float y,float w,float h,Color color,bool button)
+        {
+            var t = Rect(parent,"Surface",x,y,w,h);
+            var surface = t.gameObject.AddComponent<MenuPlate>();
+            surface.thickness = button ? MenuPlate.ButtonDepth : MenuPlate.BodyDepth;
+            surface.color = color;
+            surface.raycastTarget = false;
+            if (button)
+            {
+                t.localPosition += Vector3.back * surface.thickness;
+                var hit = t.gameObject.AddComponent<BoxCollider>();
+                hit.isTrigger = true;
+                hit.size = new Vector3(w,h,surface.thickness);
+                hit.center = Vector3.forward * (surface.thickness * .5f);
+            }
+            return t;
+        }
+
         internal static TextMeshProUGUI Label(Transform parent,string text,float x,float y,float w,float h,Color ink)
         {
             var label = Rect(parent,"Label",x,y,w,h).gameObject.AddComponent<TextMeshProUGUI>();
@@ -166,10 +221,7 @@ namespace iiMenu.Menu
         void Button(int id,string text,float x,float y,float width,float height)
         {
             bool selected = Main.joystickMenu && Main.joystickButtonSelected == id;
-            var t = Plate(transform,x,y,width,height,selected ? focus : key);
-            var box = t.gameObject.AddComponent<BoxCollider>();
-            box.isTrigger = true;
-            box.size = new Vector3(width,height,18);
+            var t = SolidPlate(transform,x,y,width,height,selected ? focus : key,true);
             t.gameObject.AddComponent<ButtonCollider>().relatedText = Actions[id];
             Label(t,text,0,0,width-8,height*.56f,selected ? focusInk : ink);
         }
@@ -187,7 +239,7 @@ namespace iiMenu.Menu
             Main.joystickButtonSelected = Mathf.Clamp(Main.joystickButtonSelected,0,4);
             Main.joystickSelectedButton = Actions[Main.joystickButtonSelected];
             view.SetButtonColors();
-            var background = Plate(t,0,0,316,444,new Color32(16,18,27,255));
+            var background = SolidPlate(t,0,0,316,444,new Color32(16,18,27,255),false);
             view.Button(0,"Back",-109,195,72,34);
             Label(t,"Themes",0,195,130,28,Color.white);
             view.viewport = Rect(t,"Previews",0,45,292,244);
