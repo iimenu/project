@@ -1,14 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
-    <AssemblyName>iiMenu.Loader</AssemblyName>
-    <RootNamespace>iiMenu.Loader</RootNamespace>
-    <AssemblyTitle>ii Reborn</AssemblyTitle>
-    <Product>ii Reborn</Product>
-    <Description>ii Reborn for Gorilla Tag</Description>
-    <Company>ii Reborn, derivative of Goldentrophy Software</Company>
-    <Copyright>Copyright (C) 2026 @corgisolutions and contributors</Copyright>
-    <Version>0.1.0</Version>
+    <AssemblyName>Valve.Newtonsoft.Json</AssemblyName>
+    <RootNamespace>Valve.Newtonsoft.Json</RootNamespace>
+    <AssemblyTitle>Valve.Newtonsoft.Json</AssemblyTitle>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <GameDir Condition="'$(GameDir)' == '' and '$(II_GAMEDIR)' != ''">$(II_GAMEDIR)</GameDir>
     <SteamInstall Condition="'$(SteamInstall)' == ''">$(Registry:HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam@InstallPath)</SteamInstall>
