@@ -132,7 +132,7 @@ namespace iiMenu.Menu
             }
         }
 
-        static RectTransform Rect(Transform parent,string name,float x,float y,float w,float h)
+        internal static RectTransform Rect(Transform parent,string name,float x,float y,float w,float h)
         {
             var t = new GameObject(name,typeof(RectTransform)).GetComponent<RectTransform>();
             t.gameObject.layer = Main.hideTextOnCamera ? 19 : 2;
@@ -141,7 +141,7 @@ namespace iiMenu.Menu
             t.anchoredPosition = new Vector2(x,y);
             return t;
         }
-        static RectTransform Plate(Transform parent,float x,float y,float w,float h,Color color)
+        internal static RectTransform Plate(Transform parent,float x,float y,float w,float h,Color color)
         {
             var t = Rect(parent,"Surface",x,y,w,h);
             var image = t.gameObject.AddComponent<Image>();
@@ -149,7 +149,7 @@ namespace iiMenu.Menu
             image.raycastTarget = false;
             return t;
         }
-        static TextMeshProUGUI Label(Transform parent,string text,float x,float y,float w,float h,Color ink)
+        internal static TextMeshProUGUI Label(Transform parent,string text,float x,float y,float w,float h,Color ink)
         {
             var label = Rect(parent,"Label",x,y,w,h).gameObject.AddComponent<TextMeshProUGUI>();
             label.font = Main.activeFont;

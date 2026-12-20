@@ -341,7 +341,7 @@ namespace iiMenu.Managers
             activeEmoteLooping = looping;
             if (Sound != null && Photon.Pun.PhotonNetwork.InRoom)
             {
-                try { emoteClipId = VoiceManager.Get().AudioClip(Sound, iiMenu.Mods.SoundboardManager.MuteWhilePlaying, iiMenu.Mods.SoundboardManager.MicVolume); } catch { }
+                try { emoteClipId = VoiceManager.Get().AudioClip(Sound, iiMenu.Managers.SoundboardManager.MuteWhilePlaying, iiMenu.Managers.SoundboardManager.MicVolume); } catch { }
             }
 
             emoteTime = Time.time + (animationTime > 0f ? animationTime : Animation.length) + (looping ? 999999999999999f : 0);
@@ -373,7 +373,7 @@ namespace iiMenu.Managers
                     }
                     if (activeEmoteLooping && activeEmoteSound != null && Photon.Pun.PhotonNetwork.InRoom && !VoiceManager.Get().AudioClips.Any(c => c.Id == emoteClipId))
                     {
-                        try { emoteClipId = VoiceManager.Get().AudioClip(activeEmoteSound, iiMenu.Mods.SoundboardManager.MuteWhilePlaying, iiMenu.Mods.SoundboardManager.MicVolume); } catch { }
+                        try { emoteClipId = VoiceManager.Get().AudioClip(activeEmoteSound, iiMenu.Managers.SoundboardManager.MuteWhilePlaying, iiMenu.Managers.SoundboardManager.MicVolume); } catch { }
                     }
                 }
                 else

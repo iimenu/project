@@ -55,6 +55,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Room Mods", method =() => CurrentCategoryName = "Room Mods", isTogglable = false, toolTip = "Opens the room mods."},
                 new ButtonInfo { buttonText = "Important Mods", method =() => CurrentCategoryName = "Important Mods", isTogglable = false, toolTip = "Opens the important mods."},
                 new ButtonInfo { buttonText = "Configs", method = Config.EnterConfigsTab, isTogglable = false, toolTip = "Save, import, and load menu configurations."},
+                new ButtonInfo { buttonText = "Soundboard", method = SoundboardPage.Open, isTogglable = false, toolTip = "Play sounds, browse folders and download audio." },
                 new ButtonInfo { buttonText = "Safety Mods", method =() => CurrentCategoryName = "Safety Mods", isTogglable = false, toolTip = "Opens the safety mods."},
                 new ButtonInfo { buttonText = "Movement Mods", method =() => CurrentCategoryName = "Movement Mods", isTogglable = false, toolTip = "Opens the movement mods."},
                 new ButtonInfo { buttonText = "Competitive", method =() => CurrentCategoryName = "Competitive", isTogglable = false, toolTip = "Opens the competitive mods."},
@@ -84,7 +85,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Keybind Settings", method =() => { CurrentCategoryName = "Keybind Settings"; Settings.UpdateKeybindButtons(); }, isTogglable = false, toolTip = "Opens the settings for the keybinds."},
                 new ButtonInfo { buttonText = "Rebind Settings", method =() => CurrentCategoryName = "Rebind Settings", isTogglable = false, toolTip = "Opens the settings for rebinds."},
 
-                new ButtonInfo { buttonText = "Soundboard Settings", method =() => { Sound.soundboardSettingsReturnCategory = "Settings"; CurrentCategoryName = "Soundboard Settings"; }, isTogglable = false, toolTip = "Opens the settings for the soundboard."},
+                new ButtonInfo { buttonText = "Soundboard Settings", method =() => { Soundboard.soundboardSettingsReturnCategory = "Settings"; CurrentCategoryName = "Soundboard Settings"; }, isTogglable = false, toolTip = "Opens the settings for the soundboard."},
 
                 new ButtonInfo { buttonText = "Room Settings", method =() => CurrentCategoryName = "Room Settings", isTogglable = false, toolTip = "Opens the settings for the room mods."},
                 new ButtonInfo { buttonText = "Safety Settings", method =() => CurrentCategoryName = "Safety Settings", isTogglable = false, toolTip = "Opens the settings for the safety mods."},
@@ -187,7 +188,7 @@ namespace iiMenu.Menu
                 new ButtonInfo { buttonText = "Change Menu Button", overlapText = "Change Menu Button <color=grey>[</color><color=green>Secondary</color><color=grey>]</color>", method =() => Settings.ChangeMenuButton(), enableMethod =() => Settings.ChangeMenuButton(), disableMethod =() => Settings.ChangeMenuButton(false), incremental = true, isTogglable = false, toolTip = "Changes the button used to open menu."},
                 new ButtonInfo { buttonText = "Menu Toggle Button", enableMethod =() => toggleButton = true, disableMethod =() => toggleButton = false, toolTip = "Allows the menu to be toggled on and off with the menu button."},
                 new ButtonInfo { buttonText = "Single Column Lists", enableMethod = () => RebornLayout.SingleColumn = true, disableMethod = () => RebornLayout.SingleColumn = false, toolTip = "Keep long mod and player lists in one column on the Reborn prefab." },
-                new ButtonInfo { buttonText = RebornLayout.AssetSwitch, aliases = new[] { RebornLayout.GameObjectSwitch, "Use Original Menu" }, enableMethod = () => RebornLayout.SelectAssetMenu(true), disableMethod = () => RebornLayout.SelectAssetMenu(false), toolTip = "Switch between the code-built GameObject menu and the Reborn asset prefab." },
+                new ButtonInfo { buttonText = RebornLayout.AssetSwitch, hideFromArraylist = true, aliases = new[] { RebornLayout.GameObjectSwitch, "Use Original Menu" }, enableMethod = () => RebornLayout.SelectAssetMenu(true), disableMethod = () => RebornLayout.SelectAssetMenu(false), toolTip = "Switch between the code-built GameObject menu and the Reborn asset prefab." },
                 new ButtonInfo { buttonText = "Dev Themes", method =() => CurrentCategoryName = "Dev Themes", isTogglable = false, toolTip = "Opens the Dev Themes page."},
                 new ButtonInfo { buttonText = "Slow Gradient Fade", enableMethod =() => slowFadeColors = true, disableMethod =() => slowFadeColors = false, toolTip = "Makes gradient themes fade slower on the background."},
                 new ButtonInfo { buttonText = "Change Menu Scale", overlapText = "Change Menu Scale <color=grey>[</color><color=green>1</color><color=grey>]</color>", method =() => Settings.ChangeMenuScale(), enableMethod =() => Settings.ChangeMenuScale(), disableMethod =() => Settings.ChangeMenuScale(false), incremental = true, isTogglable = false, toolTip = "Changes the scale of the menu."},
@@ -1151,7 +1152,7 @@ namespace iiMenu.Menu
 
 
                 new ButtonInfo { buttonText = "Shutdown Headset Gun", method = Movement.ShutdownHeadsetGun, disableMethod = Movement.DisableTinnitus, toolTip = "Pretends to shut down the headset of whoever your hand desires."},
-                new ButtonInfo { buttonText = "Shutdown Headset All", enableMethod =() => Sound.PlayAudio(AssetUtilities.LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Mods/Fun/shutdown.ogg", "Audio/Mods/Fun/shutdown.ogg")), method = Movement.ShutdownHeadsetAll, disableMethod = Movement.DisableTinnitus, toolTip = "Pretends to shut down the headset of everyone in the room."},
+                new ButtonInfo { buttonText = "Shutdown Headset All", enableMethod =() => Soundboard.PlayAudio(AssetUtilities.LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Mods/Fun/shutdown.ogg", "Audio/Mods/Fun/shutdown.ogg")), method = Movement.ShutdownHeadsetAll, disableMethod = Movement.DisableTinnitus, toolTip = "Pretends to shut down the headset of everyone in the room."},
 
                 new ButtonInfo { buttonText = "Schizophrenic Gun", method = Movement.SchizophrenicGun, toolTip = "Makes you not appear for whoever your hand desires."},
                 new ButtonInfo { buttonText = "Reverse Schizophrenic Gun", method = Movement.ReverseSchizoGun, toolTip = "Makes you only appear for whoever your hand desires."},
@@ -1870,8 +1871,6 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             new[] { // Sound Spam Mods [14]
                 new ButtonInfo { buttonText = "Exit Sound Mods", method =() => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you back to the main page."},
 
-                new ButtonInfo { buttonText = "Soundboard", method =() => Sound.LoadSoundboard(), isTogglable = false, toolTip = "A working, customizable soundboard that lets you play audios through your microphone."},
-
                 new ButtonInfo { buttonText = "Realistic Proximity Chat", enableMethod =() => ProximityVoice.Enabled = true, disableMethod =() => ProximityVoice.Enabled = false, toolTip = "Fades other players' voices out the farther away they are."},
                 new ButtonInfo { buttonText = "Proximity Chat Radius", overlapText = "Proximity Chat Radius <color=grey>[</color><color=green>25m</color><color=grey>]</color>", method =() => ProximityVoice.ChangeRadius(true), enableMethod =() => ProximityVoice.ChangeRadius(true), disableMethod =() => ProximityVoice.ChangeRadius(false), incremental = true, isTogglable = false, toolTip = "How far away players can be before Realistic Proximity Chat mutes them (5-100m)."},
 
@@ -2350,7 +2349,7 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             },
 
             new[] { // Soundboard [18]
-                new ButtonInfo { buttonText = "Exit Soundboard", method = () => CurrentCategoryName = "Fun Mods", isTogglable = false, toolTip = "Returns you back to the fun mods." }
+                new ButtonInfo { buttonText = "Exit Soundboard", method = () => CurrentCategoryName = "Main", isTogglable = false, toolTip = "Returns you to the main menu." }
             },
 
             new[] { // Favorite Mods [19]
@@ -2450,7 +2449,7 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
             },
 
             new[] { // MyInstants [26]
-                new ButtonInfo { buttonText = "Exit MyInstants", method =() => Sound.LoadSoundboard(), isTogglable = false, toolTip = "Returns you back to the soundboard." }
+                new ButtonInfo { buttonText = "Exit MyInstants", method =() => Soundboard.LoadSoundboard(), isTogglable = false, toolTip = "Returns you back to the soundboard." }
             },
 
             new[] { // Experimental Mods [27]
@@ -2498,17 +2497,7 @@ new ButtonInfo { buttonText = "Miku", method =() => Managers.EmoteManager.Emote(
 
             new ButtonInfo[] { }, // Temporary Category [29]
 
-            new[] { // Soundboard Settings [30]
-                new ButtonInfo { buttonText = "Exit Soundboard Settings", method =() => { if (Sound.soundboardSettingsReturnCategory == "Soundboard") Sound.LoadSoundboard(); else CurrentCategoryName = "Settings"; }, isTogglable = false, toolTip = "Returns you back to the previous menu."},
-
-                new ButtonInfo { buttonText = "Soundboard Output", overlapText = "Soundboard Output <color=grey>[</color><color=green>Rig</color><color=grey>]</color>", method =() => Sound.ChangeSoundboardOutput(), enableMethod =() => Sound.ChangeSoundboardOutput(), disableMethod =() => Sound.ChangeSoundboardOutput(), incremental = true, isTogglable = false, toolTip = "Switches local soundboard audio between your rig position (quieter) and your speakers."},
-                new ButtonInfo { buttonText = "Soundboard Local Volume", overlapText = "Soundboard Local Volume <color=grey>[</color><color=green>100%</color><color=grey>]</color>", method =() => Sound.ChangeLocalVolume(), enableMethod =() => Sound.ChangeLocalVolume(), disableMethod =() => Sound.ChangeLocalVolume(false), incremental = true, isTogglable = false, toolTip = "How loud the soundboard is to you (rig or speakers). 0-200%."},
-                new ButtonInfo { buttonText = "Soundboard Mic Volume", overlapText = "Soundboard Mic Volume <color=grey>[</color><color=green>100%</color><color=grey>]</color>", method =() => Sound.ChangeMicVolume(), enableMethod =() => Sound.ChangeMicVolume(), disableMethod =() => Sound.ChangeMicVolume(false), incremental = true, isTogglable = false, toolTip = "How loud the soundboard is through your microphone to others. 0-200%."},
-                new ButtonInfo { buttonText = "High Quality Soundboard", enableMethod =() => { Sound.HighQuality = true; }, disableMethod =() => { Sound.HighQuality = false; }, toolTip = "High-quality: 48kHz mixing, peak normalization, soft limiting — best quality to you and lobby."},
-                new ButtonInfo { buttonText = "Loop Sounds", enableMethod =() => Sound.LoopAudio = true, disableMethod =() => Sound.LoopAudio = false, toolTip = "Makes sounds loop forever until stopped."},
-                new ButtonInfo { buttonText = "Overlap Sounds", enableMethod =() => Sound.OverlapAudio = true, disableMethod =() => Sound.OverlapAudio = false, toolTip = "Makes it so you can play sounds over and over again, making them overlap eachother."},
-                new ButtonInfo { buttonText = "Sound Bindings", overlapText = "Sound Bindings <color=grey>[</color><color=green>None</color><color=grey>]</color>", method =() => Sound.SoundBindings(), enableMethod =() => Sound.SoundBindings(), disableMethod =() => Sound.SoundBindings(false), incremental = true, isTogglable = false, toolTip = "Changes the button used to play sounds on the soundboard."},
-            },
+            Soundboard.SettingsButtons(),
 
             new[] { // Overpowered Settings [31]
                 new ButtonInfo { buttonText = "Exit Overpowered Settings", method =() => CurrentCategoryName = "Settings", isTogglable = false, toolTip = "Returns you back to the settings menu."},

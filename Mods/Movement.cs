@@ -6465,7 +6465,7 @@ namespace iiMenu.Mods
 
                         if (tinnitus == null)
                             tinnitus = CreateTinnitusSound();
-                        Sound.PlayAudio(tinnitus);
+                        Soundboard.PlayAudio(tinnitus);
                         
                         GorillaTagger.Instance.myRecorder.DebugEchoMode = tinnitusSelf;
 
@@ -6494,7 +6494,7 @@ namespace iiMenu.Mods
                 if (gunLocked)
                 {
                     gunLocked = false;
-                    Sound.FixMicrophone();
+                    Soundboard.FixMicrophone();
                     SerializePatch.OverrideSerialization = null;
                 }
             }
@@ -6505,7 +6505,7 @@ namespace iiMenu.Mods
             if (!PhotonNetwork.InRoom) return;
             if (tinnitus == null)
                 tinnitus = CreateTinnitusSound();
-            Sound.PlayAudio(tinnitus);
+            Soundboard.PlayAudio(tinnitus);
             GorillaTagger.Instance.myRecorder.DebugEchoMode = tinnitusSelf;
 
             SerializePatch.OverrideSerialization = () => {
@@ -6532,7 +6532,7 @@ namespace iiMenu.Mods
         public static void DisableTinnitus()
         {
             SerializePatch.OverrideSerialization = null;
-            Sound.FixMicrophone();
+            Soundboard.FixMicrophone();
         }
 
         private static float hoverboardSpawnDelay;
@@ -6710,7 +6710,7 @@ namespace iiMenu.Mods
                         gunLocked = true;
                         lockTarget = gunTarget;
 
-                        Sound.PlayAudio(LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Mods/Fun/shutdown.ogg", "Audio/Mods/Fun/shutdown.ogg"));
+                        Soundboard.PlayAudio(LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Mods/Fun/shutdown.ogg", "Audio/Mods/Fun/shutdown.ogg"));
                     }
                 }
             }

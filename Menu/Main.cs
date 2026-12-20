@@ -142,12 +142,12 @@ namespace iiMenu.Menu
 
             try
             {
-                Sound.LoadSoundboard(false);
+                Soundboard.LoadSoundboard(false);
             }
             catch (Exception exc)
             {
                 LogManager.LogError(
-                $"Error with Sound.LoadSoundboard() at {exc.StackTrace}: {exc.Message}");
+                $"Error with Soundboard.LoadSoundboard() at {exc.StackTrace}: {exc.Message}");
             }
 
             try
@@ -772,6 +772,7 @@ namespace iiMenu.Menu
                 catch { }
 
                 GunSpawned = false;
+                SoundboardPage.Tick();
 
                 UpdateKeyboard();
 
@@ -832,11 +833,11 @@ namespace iiMenu.Menu
                 {
                     if (!RecorderPatch.enabled)
                     {
-                        if (Sound.AudioIsPlaying)
+                        if (Soundboard.AudioIsPlaying)
                         {
-                            if (Time.time > Sound.RecoverTime)
+                            if (Time.time > Soundboard.RecoverTime)
                             {
-                                Sound.StopAllSounds();
+                                Soundboard.StopAllSounds();
                             }
                         }
                     }
@@ -885,7 +886,7 @@ namespace iiMenu.Menu
                     {
                         int lastButton = NoticePending ? noticeStage + 1 : VisibleButtons;
 
-                        if (!NoticePending && !ThemeBrowser.Requested && joystickMenuSearching)
+                        if (!NoticePending && !ThemeBrowser.Requested && !SoundboardPage.Requested && joystickMenuSearching)
                             lastButton++;
 
                         if (js.x > 0.5f)
@@ -931,16 +932,16 @@ namespace iiMenu.Menu
 
                         if (leftJoystickClick && !noticeStickHeld && (themed == null || lastButton > 0))
                         {
-                            noticeStickHeld = NoticePending;
+                            noticeStickHeld = NoticePending || SoundboardPage.Requested;
                             if (dynamicSounds)
                                 Play2DAudio(LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Menu/select.ogg", "Audio/Menu/select.ogg"), buttonClickVolume / 10f);
 
                             ButtonInfo button = Buttons.GetIndex(joystickSelectedButton);
                             if (button?.incremental == true)
                                 ToggleIncremental(joystickSelectedButton, leftTrigger < 0.5f);
-                            else if (button != null)
+                            else if (button != null || SoundboardPage.Requested)
                                 Toggle(joystickSelectedButton, true);
-                            if (!ThemeBrowser.Requested) ReloadMenu();
+                            if (!ThemeBrowser.Requested && !SoundboardPage.Requested) ReloadMenu();
                             joystickDelay = Time.time + 0.2f;
                         }
                     }
@@ -3162,12 +3163,12 @@ namespace iiMenu.Menu
                 textColors[2] = new ExtGradient { colors = ExtGradient.GetSimpleGradient(RandomColor(), RandomColor()) };
             }
 
-            if (ThemeBrowser.Requested)
+            if (ThemeBrowser.Requested || SoundboardPage.Requested)
             {
                 PrepareMenuCanvas(reuse);
                 title = fpsCount = null;
                 pageNumber = pageOffset = 0;
-                menuBackground = ThemeBrowser.Mount(menu.transform);
+                menuBackground = SoundboardPage.Requested ? SoundboardPage.Mount(menu.transform) : ThemeBrowser.Mount(menu.transform);
                 RememberMenuPage();
                 menu.transform.localScale *= scaleWithPlayer && XRSettings.isDeviceActive ? GTPlayer.Instance.scale * menuScale : menuScale;
                 return menu;
@@ -6489,7 +6490,7 @@ we are not ""ii's stupid menu"".
         /// <param name="text">The text to be narrated.</param>
         /// <param name="disableMicrophone">If you'd like the microphone to stop recording while the audio is being played.</param>
         public static void SpeakText(string text, bool disableMicrophone = false) =>
-            CoroutineManager.instance.StartCoroutine(TranscribeText(text, t => Sound.PlayAudio(t, disableMicrophone)));
+            CoroutineManager.instance.StartCoroutine(TranscribeText(text, t => Soundboard.PlayAudio(t, disableMicrophone)));
 
         public static string[] InfosToStrings(ButtonInfo[] array) =>
             array.Select(button => button.buttonText).ToArray();
@@ -7770,7 +7771,7 @@ we are not ""ii's stupid menu"".
                 if (!clickGUI) ReloadMenu();
                 return;
             }
-            if (ThemeBrowser.Handle(buttonText)) return;
+            if (SoundboardPage.Handle(buttonText) || ThemeBrowser.Handle(buttonText)) return;
             ButtonInfo changedToggle = null;
             switch (buttonText)
             {
@@ -8187,6 +8188,7 @@ we are not ""ii's stupid menu"".
             Movement.ResetAutoHide();
             Movement.ResetSinkingRig();
             Visuals.ClearPlayerExtras();
+            SoundboardPage.Release();
             ThemeBrowser.Release();
             ThemedMenu.Release();
             RebornLayout.Release();
@@ -8529,7 +8531,7 @@ jgs \_   _/ |Oo\
         }
 
         private static bool ActiveTheme => themed != null && themed.Category == Buttons.CurrentCategoryIndex && themed.Searching == isSearching;
-        private static int VisibleButtons => ThemeBrowser.Requested ? 5 : ActiveTheme
+        private static int VisibleButtons => SoundboardPage.Requested ? SoundboardPage.Count : ThemeBrowser.Requested ? 5 : ActiveTheme
             ? Math.Min(ThemedMenu.Capacity, Math.Max(0, themed.Count - pageNumber * ThemedMenu.Capacity))
             : ActiveLayout
             ? pageNumber < layout.Intro ? 0 : Math.Min(layout.Limit, Math.Max(0, layout.Count - (pageNumber - layout.Intro) * layout.Limit))
@@ -8551,7 +8553,7 @@ jgs \_   _/ |Oo\
 
         private static bool ActiveLayout => layout != null && layout.Limit > 0 &&
             layout.Category == Buttons.CurrentCategoryIndex && layout.Searching == isSearching;
-        public static int LastPage => ThemeBrowser.Requested ? 0 : ActiveTheme ? themed.LastPage : ActiveLayout ? layout.Intro + Math.Max(0, (layout.Count - 1) / layout.Limit)
+        public static int LastPage => SoundboardPage.Requested || ThemeBrowser.Requested ? 0 : ActiveTheme ? themed.LastPage : ActiveLayout ? layout.Intro + Math.Max(0, (layout.Count - 1) / layout.Limit)
             : Math.Max(0, (DisplayedItemCount - 1) / Math.Max(1, PageSize - (isSearching ? 1 : 0)));
 
         [Obsolete("currentCategoryIndex is obsolete. Use Buttons.CurrentCategoryIndex instead.")]
