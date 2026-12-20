@@ -18,10 +18,7 @@ namespace iiMenu.Loader
             {
                 foreach (ModuleDefinition module in assembly.Modules)
                 {
-                    TypeDefinition type = module.GetType(PluginTypeName);
-                    if (type == null) continue;
-                    foreach (CustomAttribute attribute in type.CustomAttributes)
-                        if (attribute.AttributeType.FullName == "BepInEx.BepInPlugin") return true;
+                    if (module.GetType(PluginTypeName) != null) return true;
                 }
             }
             return false;
