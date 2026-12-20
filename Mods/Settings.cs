@@ -5772,7 +5772,7 @@ exit";
             switch (enabled)
             {
                 case true:
-                    Sound.PlayAudio(clip);
+                    Soundboard.PlayAudio(clip);
                     break;
                 case false:
                     Play2DAudio(clip, volume);
@@ -6605,7 +6605,7 @@ exit";
                 buttonClickVolume.ToString(),
                 Safety.antiReportRangeIndex.ToString(),
                 Advantages.tagRangeIndex.ToString(),
-                Sound.BindMode.ToString(),
+                Soundboard.BindMode.ToString(),
                 Movement.driveInt.ToString(),
                 langInd.ToString(),
                 inputTextColorInt.ToString(),
@@ -6849,8 +6849,8 @@ exit";
                 Advantages.tagRangeIndex = int.Parse(data[19]) - 1;
                 Advantages.ChangeTagReachDistance();
 
-                Sound.BindMode = int.Parse(data[20]) - 1;
-                Sound.SoundBindings();
+                Soundboard.BindMode = int.Parse(data[20]) - 1;
+                Soundboard.SoundBindings();
 
                 Movement.driveInt = int.Parse(data[21]) - 1;
                 Movement.ChangeDriveSpeed();

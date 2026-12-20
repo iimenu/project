@@ -4326,7 +4326,7 @@ namespace iiMenu.Mods
                 KameSound = VoiceManager.Get().AudioClip(clip);
             }
             else
-                Sound.PlayAudio(clip);
+                Soundboard.PlayAudio(clip);
         }
 
         public static void Disable_Kamehameha()
@@ -5314,7 +5314,7 @@ namespace iiMenu.Mods
 
         public static IEnumerator ZaWarudo_StartCoroutine()
         {
-            Sound.PlayAudio(ZaWarudo_Start);
+            Soundboard.PlayAudio(ZaWarudo_Start);
             yield return new WaitForSeconds(2.4f);
 
             float endWhiteFadeTime = Time.time;
@@ -5351,7 +5351,7 @@ namespace iiMenu.Mods
 
         public static IEnumerator ZaWarudo_StopCoroutine()
         {
-            Sound.PlayAudio(ZaWarudo_Stop);
+            Soundboard.PlayAudio(ZaWarudo_Stop);
             yield return new WaitForSeconds(0.5f);
 
             float purpleFadeTime = Time.time;

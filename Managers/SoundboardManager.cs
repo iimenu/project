@@ -13,14 +13,14 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.Networking;
 using Valve.Newtonsoft.Json.Linq;
-using iiMenu.Managers;
+using iiMenu.Mods;
 using iiMenu.Utilities;
 using Photon.Voice;
 using Photon.Voice.Unity;
 using POpusCodec.Enums;
 using static iiMenu.Utilities.FileUtilities;
 
-namespace iiMenu.Mods
+namespace iiMenu.Managers
 {
     public static class SoundboardManager
     {
@@ -116,9 +116,13 @@ namespace iiMenu.Mods
                 }
                 var src = previewManager.GetComponent<AudioSource>();
                 ConfigurePreviewSource(src);
-                src.clip = clip;
                 src.loop = false;
-                src.Play();
+                if (Soundboard.OverlapAudio) src.PlayOneShot(clip);
+                else
+                {
+                    src.clip = clip;
+                    src.Play();
+                }
             }
             catch { }
         }
@@ -164,42 +168,7 @@ namespace iiMenu.Mods
 
             string safe = FileUtilities.SanitizeFileName(title);
             if (safe.Length > 32) safe = safe.Substring(0, 32);
-            string rel = $"Sounds/MyInstants/{safe}.mp3";
-            string abs = Path.Combine(FileUtilities.GetGamePath(), PluginInfo.BaseDirectory, rel);
-            try { Directory.CreateDirectory(Path.GetDirectoryName(abs)); } catch { }
-
-            AudioClip clip = null;
-            if (File.Exists(abs))
-            {
-                clip = AssetUtilities.LoadSoundFromFile(rel);
-            }
-            else
-            {
-                using (var req = UnityWebRequestMultimedia.GetAudioClip(mp3Url, AudioType.MPEG))
-                {
-                    try { req.SetRequestHeader("User-Agent", AssetUtilities.BrowserUserAgent); } catch { }
-                    yield return req.SendWebRequest();
-                    if (req.result == UnityWebRequest.Result.Success)
-                    {
-                    try
-                    {
-                        clip = DownloadHandlerAudioClip.GetContent(req);
-                        byte[] bytes = req.downloadHandler?.data;
-                        if (clip != null && bytes != null && bytes.Length > 1024)
-                        {
-                            File.WriteAllBytes(abs, bytes);
-                            try { Sound.LoadSoundboard(false); } catch { }
-                        }
-                    }
-                    catch { clip = null; }
-                    }
-
-                    if (clip == null)
-                        clip = AssetUtilities.LoadSoundFromURL(mp3Url, rel);
-                }
-            }
-            if (clip != null) PlayHighQuality(clip, false);
-            else NotificationManager.SendNotification("<color=grey>[</color><color=red>ERROR</color><color=grey>]</color> Download failed.");
+            yield return iiMenu.Menu.SoundboardPage.Download(mp3Url, Path.Combine("MyInstants", safe + ".mp3"));
         }
 
         public static bool IsValidQuery(string query) =>

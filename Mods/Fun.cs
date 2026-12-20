@@ -2789,7 +2789,7 @@ namespace iiMenu.Mods
             if (GorillaTagger.Instance?.myRecorder != null)
                 GorillaTagger.Instance.myRecorder.DebugEchoMode = false;
 
-            Sound.FixMicrophone();
+            Soundboard.FixMicrophone();
 
             RecorderPatch.enabled = !(Buttons.GetIndex("Legacy Microphone")?.enabled ?? false);
         }
@@ -3354,7 +3354,7 @@ namespace iiMenu.Mods
             if (VoiceManager.Get() != null)
                 VoiceManager.Get().MuteMicrophone = true;
             if (GorillaTagger.Instance.myRecorder != null)
-                GorillaTagger.Instance.myRecorder.TransmitEnabled = Sound.AudioIsPlaying;
+                GorillaTagger.Instance.myRecorder.TransmitEnabled = Soundboard.AudioIsPlaying;
         }
 
         public static void MaskVoice()
@@ -3376,7 +3376,7 @@ namespace iiMenu.Mods
                 {
                     if (GorillaTagger.Instance.myRecorder != null)
                         GorillaTagger.Instance.myRecorder.TransmitEnabled = true;
-                    Sound.PlayAudio(fastClip);
+                    Soundboard.PlayAudio(fastClip);
                     if (GorillaTagger.Instance != null && GorillaTagger.Instance.headCollider != null)
                         AudioSource.PlayClipAtPoint(fastClip, GorillaTagger.Instance.headCollider.transform.position, 1.0f);
                 }
@@ -6214,7 +6214,7 @@ Piece Name: {gunTarget.name}";
             if (!File.Exists($"{PluginInfo.BaseDirectory}/shotgun.wav"))
                 LoadSoundFromURL($"{PluginInfo.ServerResourcePath}/Audio/Mods/Fun/shotgun.ogg", "Audio/Mods/Fun/shotgun.ogg");
 
-            Sound.PlayAudio("shotgun.wav");
+            Soundboard.PlayAudio("shotgun.wav");
 
             BuilderPiece bullet = null;
 
