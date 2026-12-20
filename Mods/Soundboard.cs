@@ -128,7 +128,7 @@ namespace iiMenu.Mods
                     toolTip = "Opens the " + folderName + " folder."
                 });
 
-            if (!RecorderPatch.enabled || Buttons.GetIndex("Legacy Microphone").enabled)
+            if (!RecorderPatch.enabled || Buttons.GetIndex("Legacy Microphone")?.enabled == true)
                 NotificationManager.SendNotification("<color=grey>[</color><color=red>WARNING</color><color=grey>]</color> You are using the legacy microphone system. Modern soundboard features will not be implemented.");
 
             AddSoundFolderFiles($"{PluginInfo.BaseDirectory}/Sounds" + Subdirectory, $"Sounds{Subdirectory}", soundButtons, enabledSounds);
@@ -408,25 +408,15 @@ namespace iiMenu.Mods
         public static bool AudioIsPlaying;
         public static float RecoverTime = -1f;
 
-        public static void PlayAudio(AudioClip sound, bool disableMicrophone = false)
+        public static void PlayAudio(AudioClip sound, bool disableMicrophone = false) =>
+            TryPlayAudio(sound, disableMicrophone);
+
+        internal static bool TryPlayAudio(AudioClip sound, bool disableMicrophone = false)
         {
-            if (sound == null)
-                return;
-
-            SoundboardManager.ApplySettings();
-            if (SoundboardManager.HighQuality) SoundboardManager.EnsureMicHighQuality();
-
-            if (!PhotonNetwork.InRoom)
+            if (!sound) { SoundboardManager.Warn("No audio clip loaded."); return false; }
+            if (!PhotonNetwork.InRoom || RecorderPatch.enabled)
             {
-                SoundboardManager.PlayHighQuality(sound, disableMicrophone);
-                AudioIsPlaying = true;
-                RecoverTime = Time.time + sound.length;
-                return;
-            }
-
-            if (RecorderPatch.enabled)
-            {
-                SoundboardManager.PlayHighQuality(sound, disableMicrophone);
+                if (!SoundboardManager.PlayHighQuality(sound, disableMicrophone)) return false;
             }
             else
             {
@@ -441,9 +431,10 @@ namespace iiMenu.Mods
                 AudioIsPlaying = true;
                 RecoverTime = Time.time + sound.length + 0.4f;
             }
+            return true;
         }
 
-        private static readonly Dictionary<ButtonInfo, (Guid id, AudioClip clip)> activeSounds = new Dictionary<ButtonInfo, (Guid id, AudioClip clip)>();
+        private static readonly Dictionary<ButtonInfo, (Guid id, AudioClip clip, float end)> activeSounds = new Dictionary<ButtonInfo, (Guid id, AudioClip clip, float end)>();
 
         public static void PlaySoundboardSound(object file, ButtonInfo info, bool loopAudio, bool bind)
         {
@@ -467,7 +458,10 @@ namespace iiMenu.Mods
                 clip = audioClip;
 
             if (clip == null)
+            {
+                SoundboardManager.Warn("Could not load the selected sound.");
                 return;
+            }
 
             bool shouldPlay = true;
             if (bind && BindMode > 0)
@@ -477,39 +471,31 @@ namespace iiMenu.Mods
                 lastBindPressed = bindPressed;
             }
 
-            if (shouldPlay && !activeSounds.ContainsKey(info))
+            bool Start(ButtonInfo button, AudioClip audio)
             {
-                if (RecorderPatch.enabled)
-                {
-                    SoundboardManager.ApplySettings();
-                    Guid id = SoundboardManager.InjectMic(clip, false, SoundboardManager.MicVolume);
-                    SoundboardManager.PlayLocalPreview(clip);
-                    if (id == Guid.Empty) id = Guid.NewGuid();
-                    activeSounds[info] = (id, clip);
-                }
+                bool local = SoundboardManager.PlayLocalPreview(audio);
+                Guid id = SoundboardManager.InjectMic(audio);
+                if (!local && id == Guid.Empty) return false;
+                activeSounds[button] = (id, audio, Time.realtimeSinceStartup + audio.length);
+                return true;
             }
 
-            var ids = VoiceManager.Get().AudioClips.Select(c => c.Id).ToHashSet();
-            var finished = activeSounds.Where(kvp => !ids.Contains(kvp.Value.id)).ToList();
+            if (shouldPlay && !activeSounds.ContainsKey(info) && RecorderPatch.enabled && !Start(info, clip))
+            {
+                if (info.enabled) Toggle(info);
+                return;
+            }
+
+            var ids = VoiceManager.Instance?.AudioClips.Select(c => c.Id).ToHashSet();
+            var finished = activeSounds.Where(kvp => kvp.Value.id == Guid.Empty
+                ? Time.realtimeSinceStartup >= kvp.Value.end
+                : ids == null || !ids.Contains(kvp.Value.id)).ToList();
 
             foreach (var kvp in finished)
             {
-                ButtonInfo finishedInfo = kvp.Key;
-                AudioClip finishedClip = kvp.Value.clip;
-                activeSounds.Remove(finishedInfo);
-
-                if (loopAudio)
-                {
-                    Guid newId = SoundboardManager.InjectMic(finishedClip, false, SoundboardManager.MicVolume);
-                    SoundboardManager.PlayLocalPreview(finishedClip);
-                    if (newId == Guid.Empty) newId = Guid.NewGuid();
-                    activeSounds[finishedInfo] = (newId, finishedClip);
-                }
-                else
-                {
-                    if (finishedInfo.enabled)
-                        Toggle(finishedInfo);
-                }
+                activeSounds.Remove(kvp.Key);
+                if (loopAudio && Start(kvp.Key, kvp.Value.clip)) continue;
+                if (kvp.Key.enabled) Toggle(kvp.Key);
             }
         }
 
@@ -520,7 +506,7 @@ namespace iiMenu.Mods
             {
                 if (activeSounds.ContainsKey(info))
                 {
-                    try { VoiceManager.Get().StopAudioClip(activeSounds[info].id); } catch { }
+                    if (activeSounds[info].id != Guid.Empty) VoiceManager.Instance?.StopAudioClip(activeSounds[info].id);
                     activeSounds.Remove(info);
                 }
             }
@@ -528,7 +514,6 @@ namespace iiMenu.Mods
         public static void PlayAudio(string file)
         {
             AudioClip sound = LoadSoundFromFile(file);
-            if (sound == null) return;
             PlayAudio(sound);
         }
 
@@ -542,7 +527,7 @@ namespace iiMenu.Mods
                 if (RecorderPatch.enabled)
                 {
                     if (activeSounds != null)
-                        foreach (ButtonInfo info in activeSounds.Keys)
+                        foreach (ButtonInfo info in activeSounds.Keys.ToArray())
                             info.enabled = false;
                     activeSounds.Clear();
                     VoiceManager.Get()?.StopAudioClips();
@@ -632,7 +617,7 @@ namespace iiMenu.Mods
         {
             new ButtonInfo { buttonText = "Exit Soundboard Settings", method =() => { if (soundboardSettingsReturnCategory == "Soundboard") LoadSoundboard(); else Buttons.CurrentCategoryName = "Settings"; }, isTogglable = false, toolTip = "Returns you back to the previous menu."},
 
-            new ButtonInfo { buttonText = "Soundboard Output", overlapText = "Soundboard Output <color=grey>[</color><color=green>Rig</color><color=grey>]</color>", method =() => ChangeSoundboardOutput(), enableMethod =() => ChangeSoundboardOutput(), disableMethod =() => ChangeSoundboardOutput(), incremental = true, isTogglable = false, toolTip = "Switches local soundboard audio between your rig position (quieter) and your speakers."},
+            new ButtonInfo { buttonText = "Soundboard Output", overlapText = "Soundboard Output <color=grey>[</color><color=green>Speakers</color><color=grey>]</color>", method =() => ChangeSoundboardOutput(), enableMethod =() => ChangeSoundboardOutput(), disableMethod =() => ChangeSoundboardOutput(), incremental = true, isTogglable = false, toolTip = "Switches local soundboard audio between your rig position (quieter) and your speakers."},
             new ButtonInfo { buttonText = "Soundboard Local Volume", overlapText = "Soundboard Local Volume <color=grey>[</color><color=green>100%</color><color=grey>]</color>", method =() => ChangeLocalVolume(), enableMethod =() => ChangeLocalVolume(), disableMethod =() => ChangeLocalVolume(false), incremental = true, isTogglable = false, toolTip = "How loud the soundboard is to you (rig or speakers). 0-200%."},
             new ButtonInfo { buttonText = "Soundboard Mic Volume", overlapText = "Soundboard Mic Volume <color=grey>[</color><color=green>100%</color><color=grey>]</color>", method =() => ChangeMicVolume(), enableMethod =() => ChangeMicVolume(), disableMethod =() => ChangeMicVolume(false), incremental = true, isTogglable = false, toolTip = "How loud the soundboard is through your microphone to others. 0-200%."},
             new ButtonInfo { buttonText = "High Quality Soundboard", enableMethod =() => { HighQuality = true; }, disableMethod =() => { HighQuality = false; }, toolTip = "High-quality: 48kHz mixing, peak normalization, soft limiting — best quality to you and lobby."},
@@ -973,7 +958,19 @@ namespace iiMenu.Menu
         {
             Soundboard.Subdirectory = "";
             Select(0);
-            Soundboard.LoadSoundboard();
+            Buttons.CurrentCategoryName = "Soundboard";
+            if (!Main.clickGUI)
+                return;
+
+            try
+            {
+                Soundboard.LoadSoundboard(false);
+            }
+            catch (Exception ex)
+            {
+                NotificationManager.SendNotification("Could not refresh soundboard: " + ex.Message);
+                throw;
+            }
         }
 
         static void Select(int index)
@@ -1150,12 +1147,10 @@ namespace iiMenu.Menu
         static void Key(string title,float x,float y,float w,float h,Action call,bool selected=false,bool row=false,string path=null)
         {
             int id = actions.Count;
-            var tile = Plate(panel,x,y,w,h,selected ? active : key);
+            var tile = SolidPlate(panel,x,y,w,h,selected ? active : key,true);
             if (selected || (Main.joystickMenu && Main.joystickButtonSelected == id))
                 Plate(tile,0,-h/2+1.5f,w,3,ink);
-            var hit = tile.gameObject.AddComponent<BoxCollider>();
-            hit.isTrigger = true;
-            hit.size = new Vector3(w,h,18);
+            var hit = tile.GetComponent<BoxCollider>();
             tile.gameObject.AddComponent<ButtonCollider>().relatedText = Prefix + id;
             Text(tile,title,0,0,w-(row?22:6),row?22:18,row);
             actions.Add(call);
@@ -1177,7 +1172,7 @@ namespace iiMenu.Menu
             panel.localRotation = Quaternion.Euler(180,90,90);
             panel.localScale = Vector3.one*.001f;
             panel.localPosition = Vector3.right*.05f;
-            var background = Plate(panel,0,0,316,484,bg);
+            var background = SolidPlate(panel,0,0,316,484,bg,false);
             Key("Back",-119,211,56,37,Back);
             Text(panel,options != null ? Name(options) : collection ?? (folder != null ? Path.GetFileName(folder) : filter ?? "Soundboard"),0,211,168,24);
             Key("Search",119,211,56,37,Search);
@@ -1267,6 +1262,7 @@ namespace iiMenu.Menu
 
         internal static void Tick()
         {
+            SoundboardManager.CheckVoicePlayback();
             if (bound == null) return;
             if (Soundboard.BindMode == 0) { bound = null; return; }
             bool down = Soundboard.BindMode switch
@@ -1386,17 +1382,22 @@ namespace iiMenu.Menu
                 SoundboardManager.PlayLocalPreview(clip);
                 yield break;
             }
-            recent.Remove(path);
-            recent.Insert(0,path);
-            if (recent.Count > 20) recent.RemoveRange(20,recent.Count-20);
-            Save("recent.txt",recent);
+            bool first = true;
             while (request == version && clip)
             {
-                try { Soundboard.PlayAudio(clip); }
+                try { if (!Soundboard.TryPlayAudio(clip)) yield break; }
                 catch (Exception ex)
                 {
                     NotificationManager.SendNotification("Sound playback failed: " + ex.Message);
                     yield break;
+                }
+                if (first)
+                {
+                    first = false;
+                    recent.Remove(path);
+                    recent.Insert(0,path);
+                    if (recent.Count > 20) recent.RemoveRange(20,recent.Count-20);
+                    Save("recent.txt",recent);
                 }
                 if (!Soundboard.LoopAudio || clip.length <= 0) yield break;
                 yield return new WaitForSecondsRealtime(clip.length);

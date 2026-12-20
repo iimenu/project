@@ -37,7 +37,7 @@ namespace iiMenu.Managers
         public static float MicVolume = 1f;
         public static bool HighQuality = true;
         public static bool MuteWhilePlaying = false;
-        public static bool RigAudio = true;
+        public static bool RigAudio = false;
 
         private static GameObject previewManager;
 
@@ -53,7 +53,7 @@ namespace iiMenu.Managers
         }
 
         private static float GetPreviewVolume() =>
-            RigAudio ? Mathf.Clamp01(LocalVolume * 0.4f) : Mathf.Clamp01(LocalVolume);
+            RigAudio && VRRig.LocalRig != null ? Mathf.Clamp01(LocalVolume * 0.4f) : Mathf.Clamp01(LocalVolume);
 
         private static void ConfigurePreviewSource(AudioSource src)
         {
@@ -77,33 +77,38 @@ namespace iiMenu.Managers
             src.volume = GetPreviewVolume();
         }
 
+        private static readonly Dictionary<string, float> warnings = new Dictionary<string, float>();
+
+        internal static void Warn(string message)
+        {
+            float now = Time.realtimeSinceStartup;
+            if (warnings.TryGetValue(message, out float until) && now < until) return;
+            if (warnings.Count >= 32) warnings.Clear();
+            warnings[message] = now + 5f;
+            LogManager.LogWarning("Soundboard: " + message);
+            NotificationManager.SendNotification("Soundboard: " + message, 5000);
+        }
+
         public static void EnsureMicHighQuality()
         {
-            try
-            {
-                var vm = VoiceManager.Get();
-                vm.HighQualityMode = HighQuality;
-                vm.SoundboardVolume = MicVolume;
-            }
-            catch { }
+            var vm = VoiceManager.Instance;
+            if (vm == null) return;
+            vm.HighQualityMode = HighQuality;
+            vm.SoundboardVolume = MicVolume;
         }
 
         public static void ApplySettings()
         {
-            try
-            {
-                var vm = VoiceManager.Get();
-                vm.SoundboardVolume = MicVolume;
-                vm.HighQualityMode = HighQuality;
-            }
-            catch { }
-            if (previewManager != null)
-                ConfigurePreviewSource(previewManager.GetComponent<AudioSource>());
+            EnsureMicHighQuality();
+            if (previewManager == null) return;
+            try { ConfigurePreviewSource(previewManager.GetComponent<AudioSource>()); }
+            catch (Exception ex) { Warn("Preview settings failed: " + ex.Message); }
         }
 
-        public static void PlayLocalPreview(AudioClip clip)
+        public static bool PlayLocalPreview(AudioClip clip)
         {
-            if (clip == null || LocalVolume <= 0.001f) return;
+            if (clip == null) { Warn("No audio clip loaded."); return false; }
+            if (LocalVolume <= 0.001f) { Warn("Local volume is zero. Raise it in Soundboard Settings."); return false; }
             try
             {
                 if (previewManager == null)
@@ -114,7 +119,7 @@ namespace iiMenu.Managers
                     var a = previewManager.AddComponent<AudioSource>();
                     a.playOnAwake = false;
                 }
-                var src = previewManager.GetComponent<AudioSource>();
+                var src = previewManager.GetComponent<AudioSource>() ?? previewManager.AddComponent<AudioSource>();
                 ConfigurePreviewSource(src);
                 src.loop = false;
                 if (Soundboard.OverlapAudio) src.PlayOneShot(clip);
@@ -123,8 +128,11 @@ namespace iiMenu.Managers
                     src.clip = clip;
                     src.Play();
                 }
+                if (src.isPlaying) return true;
+                Warn("Preview did not start. Check audio output and clip format.");
             }
-            catch { }
+            catch (Exception ex) { Warn("Local preview failed: " + ex.Message); }
+            return false;
         }
 
         public static void StopLocalPreview()
@@ -137,22 +145,56 @@ namespace iiMenu.Managers
             catch { }
         }
 
-        public static Guid InjectMic(AudioClip clip, bool disableMic = false, float volume = -1f)
+        private static Guid pendingVoice;
+        private static float checkVoiceAt;
+
+        internal static void CheckVoicePlayback()
         {
-            if (clip == null || !Photon.Pun.PhotonNetwork.InRoom) return Guid.Empty;
-            if (volume < 0f) volume = MicVolume;
-            if (volume <= 0.001f) return Guid.Empty;
-            try { return VoiceManager.Get().AudioClip(clip, disableMic || MuteWhilePlaying, volume); } catch { return Guid.Empty; }
+            if (pendingVoice == Guid.Empty || Time.realtimeSinceStartup < checkVoiceAt) return;
+            var vm = VoiceManager.Instance;
+            var id = pendingVoice;
+            pendingVoice = Guid.Empty;
+            if (vm == null || !Photon.Pun.PhotonNetwork.InRoom) return;
+            if (vm.CaptureError != null) Warn(vm.CaptureError + ". Mixing without microphone input.");
+            var clip = vm.AudioClips.FirstOrDefault(c => c.Id == id);
+            if (clip != null && clip.Position == 0)
+            {
+                vm.StopAudioClip(id);
+                Warn("Voice playback stalled. Check voice chat and recorder settings.");
+            }
+        }
+
+        public static Guid InjectMic(AudioClip clip, bool disableMic = false, float volume = 1f)
+        {
+            if (!Photon.Pun.PhotonNetwork.InRoom) return Guid.Empty;
+            if (clip == null) { Warn("No audio clip loaded."); return Guid.Empty; }
+            if (MicVolume <= 0.001f || volume <= 0.001f)
+            {
+                Warn("Mic volume is zero. Raise it in Soundboard Settings.");
+                return Guid.Empty;
+            }
+            try
+            {
+                var vm = VoiceManager.Get();
+                EnsureMicHighQuality();
+                if (vm.CaptureError != null) Warn(vm.CaptureError + ". Mixing without microphone input.");
+                Guid id = vm.AudioClip(clip, disableMic || MuteWhilePlaying, volume);
+                if (id == Guid.Empty) Warn("Voice playback failed. Cannot read the clip samples.");
+                else if (pendingVoice == Guid.Empty)
+                {
+                    pendingVoice = id;
+                    checkVoiceAt = Time.realtimeSinceStartup + 2f;
+                }
+                return id;
+            }
+            catch (Exception ex) { Warn("Voice playback failed: " + ex.Message); return Guid.Empty; }
         }
 
         public static AudioClip PlayHighQuality(AudioClip clip, bool disableMic = false)
         {
-            if (clip == null) return null;
-            EnsureMicHighQuality();
-            PlayLocalPreview(clip);
-            if (Photon.Pun.PhotonNetwork.InRoom)
-                InjectMic(clip, disableMic, MicVolume);
-            return clip;
+            bool local = PlayLocalPreview(clip);
+            Guid queued = InjectMic(clip, disableMic);
+            return local || queued != Guid.Empty ? clip : null;
         }
 
         public static IEnumerator DownloadAndPlayMyInstants(string mp3Url, string title)

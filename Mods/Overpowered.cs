@@ -6729,19 +6729,39 @@ namespace iiMenu.Mods
 
         public static void SetRoomStatus(bool status)
         {
+            var peer = PhotonNetwork.CurrentRoom?.LoadBalancingClient?.LoadBalancingPeer;
+            if (peer == null)
+                return;
+
+            int roomSize = 0;
+            if (!status)
+            {
+                var controller = PhotonNetworkController.Instance;
+                if (controller == null)
+                    return;
+
+                var trigger = controller.currentJoinTrigger;
+                if (trigger == null)
+                    return;
+
+                roomSize = trigger.GetRoomSize(SubscriptionManager.IsLocalSubscribed());
+            }
+
             Dictionary<byte, object> dictionary = new Dictionary<byte, object>
             {
-                { 251, new Hashtable { { 253, status }, { 254, status }, { 255, status ? 0 : PhotonNetworkController.Instance.currentJoinTrigger.GetRoomSize(SubscriptionManager.IsLocalSubscribed()) } } },
+                { 251, new Hashtable { { 253, status }, { 254, status }, { 255, roomSize } } },
                 { 250, true },
                 { 231, null }
             };
 
-            PhotonNetwork.CurrentRoom.LoadBalancingClient.LoadBalancingPeer.SendOperation(
+            peer.SendOperation(
                 252,
                 dictionary,
                 SendOptions.SendReliable
             );
-            GorillaScoreboardTotalUpdater.instance.UpdateActiveScoreboards();
+            var updater = GorillaScoreboardTotalUpdater.instance;
+            if (updater != null)
+                updater.UpdateActiveScoreboards();
         }
 
         public static void DestroyGun()
