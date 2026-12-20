@@ -208,10 +208,7 @@ namespace iiMenu.Loader
             if (update == null)
             {
                 if (untrustedResponse)
-                {
-                    ReportError("Couldn't check the server information. Please try again later.");
-                    yield break;
-                }
+                    Logger.LogWarning("Couldn't check the server information. Checking the saved menu.");
                 Logger.LogInfo("Checking saved menu and signed menu information.");
                 if (!TryReadOffline(out update, out dll))
                 {
