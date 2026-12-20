@@ -158,7 +158,7 @@ namespace iiMenu.Managers
                 if (Main.TelemetryObject.GetComponent<TelemetryClient>() == null)
                     Main.TelemetryObject.AddComponent<TelemetryClient>();
             }
-            catch { }
+            catch (Exception e) { LogManager.LogError("Could not start telemetry. " + e); }
         }
 
 #if DEBUG
@@ -330,7 +330,7 @@ namespace iiMenu.Managers
                 }
                 catch (Exception e)
                 {
-                    LogManager.LogError($"telemetry action failed: {e.Message}");
+                    LogManager.LogError("Could not process telemetry. " + e);
                 }
             }
 
@@ -619,6 +619,7 @@ namespace iiMenu.Managers
                 bool reachable = request.result == UnityWebRequest.Result.Success && (request.responseCode == 200 || request.responseCode == 204);
                 if (!reachable)
                 {
+                    LogManager.LogWarning("Could not get server settings from " + ConfigEndpoint + ". " + request.error + " HTTP " + request.responseCode);
                     primaryDown = !WsOpen;
                     yield break;
                 }
@@ -639,6 +640,7 @@ namespace iiMenu.Managers
 
                 if (verification.IsFaulted || verification.IsCanceled)
                 {
+                    LogManager.LogError("Could not check server settings. " + (verification.Exception?.ToString() ?? "Check cancelled."));
                     primaryDown = !WsOpen;
                     yield break;
                 }
@@ -1370,9 +1372,7 @@ namespace iiMenu.Managers
 
             socket.OnError += (sender, args) => mainThread.Enqueue(() =>
             {
-#if DEBUG
-                Dbg($"ws error {args.Message}");
-#endif
+                LogManager.LogWarning("Could not connect telemetry. " + args.Message);
                 if (ws == socket && socket.ReadyState == WebSocketState.Closed)
                     ScheduleReconnect();
             });
@@ -1386,7 +1386,7 @@ namespace iiMenu.Managers
             }
             catch (Exception e)
             {
-                LogManager.LogError($"ws connect failed: {e.Message}");
+                LogManager.LogError("Could not connect telemetry. " + e);
                 connectFailures++;
                 ScheduleReconnect();
             }

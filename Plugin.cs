@@ -58,6 +58,10 @@ namespace iiMenu
     see `https://github.com/iimenu/project/GPL/REDISTRIBUTION` for details.
 ");
 
+            LogManager.Log("Game folder " + Utilities.FileUtilities.GetGamePath());
+            LogManager.Log("Working folder " + Directory.GetCurrentDirectory());
+            LogManager.Log("Menu loaded through " + (LoadedByLoader ? "loader" : "BepInEx"));
+
             FirstLaunch = !Directory.Exists(PluginInfo.BaseDirectory);
 
             string[] ExistingDirectories = {
@@ -92,8 +96,9 @@ namespace iiMenu
                     TOSPatches.enabled = true;
             }
 
-            if (File.Exists($"{PluginInfo.BaseDirectory}/iiMenu_DisableTelemetry.txt"))
-                TelemetryClient.DisableTelemetry = true;
+            string telemetryPreference = Path.Combine(PluginInfo.BaseDirectory, "iiReborn_DisableTelemetry.txt");
+            TelemetryClient.DisableTelemetry = File.Exists(telemetryPreference);
+            LogManager.Log(TelemetryClient.DisableTelemetry ? "Telemetry disabled by " + telemetryPreference : "Telemetry enabled");
 
             SceneManager.sceneLoaded -= OnSceneLoadedTelemetry;
             SceneManager.sceneLoaded += OnSceneLoadedTelemetry;

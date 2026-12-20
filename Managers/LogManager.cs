@@ -47,7 +47,7 @@ namespace iiMenu.Managers
         public static void LogWarning(object log)
         {
             if (Plugin.PluginLogger != null)
-                Plugin.PluginLogger.LogDebug(log);
+                Plugin.PluginLogger.LogWarning(log);
             else
                 UnityEngine.Debug.LogWarning(log);
         }
@@ -56,7 +56,7 @@ namespace iiMenu.Managers
         {
             string msg = string.Format(log.ToString(), args);
             if (Plugin.PluginLogger != null)
-                Plugin.PluginLogger.LogDebug(msg);
+                Plugin.PluginLogger.LogWarning(msg);
             else
                 UnityEngine.Debug.LogWarning(msg);
         }

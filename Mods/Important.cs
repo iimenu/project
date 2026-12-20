@@ -792,7 +792,7 @@ exit";
 
         public static void OpenGorillaTagFolder()
         {
-            string filePath = Assembly.GetExecutingAssembly().Location.Split("BepInEx\\")[0];
+            string filePath = FileUtilities.GetGamePath();
             Process.Start(filePath);
         }
 

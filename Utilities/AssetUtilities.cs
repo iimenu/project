@@ -77,17 +77,33 @@ namespace iiMenu.Utilities
             AudioClip sound;
             if (!audioFilePool.TryGetValue(fileName, out var value))
             {
-                string filePath = $"{GetGamePath()}/{PluginInfo.BaseDirectory}/{fileName}";
+                string filePath = Path.GetFullPath(Path.Combine(GetGamePath(), PluginInfo.BaseDirectory, fileName));
 
-                using (UnityWebRequest actualrequest = UnityWebRequestMultimedia.GetAudioClip($"file://{filePath}", GetAudioType(GetFileExtension(fileName))))
+                try
                 {
-                    UnityWebRequestAsyncOperation newvar = actualrequest.SendWebRequest();
-                    while (!newvar.isDone) { }
-                    AudioClip actualclip = DownloadHandlerAudioClip.GetContent(actualrequest);
-                    sound = Task.FromResult(actualclip).Result;
-                    actualrequest.Dispose();
+                    using (UnityWebRequest actualrequest = UnityWebRequestMultimedia.GetAudioClip(new System.Uri(filePath).AbsoluteUri, GetAudioType(GetFileExtension(fileName))))
+                    {
+                        UnityWebRequestAsyncOperation newvar = actualrequest.SendWebRequest();
+                        while (!newvar.isDone) { }
+                        if (actualrequest.result != UnityWebRequest.Result.Success)
+                        {
+                            LogManager.LogError("Could not load sound " + filePath + ". " + actualrequest.error);
+                            return null;
+                        }
+                        sound = DownloadHandlerAudioClip.GetContent(actualrequest);
+                    }
+                }
+                catch (System.Exception ex)
+                {
+                    LogManager.LogError("Could not load sound " + filePath + ". " + ex);
+                    return null;
                 }
 
+                if (sound == null)
+                {
+                    LogManager.LogError("Could not decode sound " + filePath + ".");
+                    return null;
+                }
                 audioFilePool.Add(fileName, sound);
             }
             else

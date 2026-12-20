@@ -73,7 +73,7 @@ namespace iiMenu.Managers
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { LogManager.LogWarning("Could not read the recorder sample rate. " + ex); }
             StartRecording(device);
         }
 
@@ -177,7 +177,7 @@ namespace iiMenu.Managers
                 if (microphoneClip != null) return true;
                 error = "Microphone capture did not start on " + currentDevice;
             }
-            catch (Exception ex) { error = "Microphone capture failed: " + ex.Message; }
+            catch (Exception ex) { error = "Could not start microphone capture"; LogManager.LogError(error + ". " + ex); }
             LogManager.LogWarning(error);
             return false;
         }
@@ -367,7 +367,12 @@ namespace iiMenu.Managers
                     }
                     else if (pos < 0) error = "Microphone capture stopped.";
                 }
-                catch (Exception ex) { error = "Microphone read failed: " + ex.Message; }
+                catch (Exception ex)
+                {
+                    if (error != "Could not read the microphone")
+                        LogManager.LogError("Could not read the microphone. " + ex);
+                    error = "Could not read the microphone";
+                }
             }
 
             double now = (double)System.Diagnostics.Stopwatch.GetTimestamp() / System.Diagnostics.Stopwatch.Frequency;

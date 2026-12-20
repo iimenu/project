@@ -374,7 +374,7 @@ namespace iiMenu.Loader
             }
         }
 
-        static T Parse<T>(byte[] bytes) where T : class
+        T Parse<T>(byte[] bytes) where T : class
         {
             if (bytes == null || bytes.Length > 1024 * 1024) return null;
             try
@@ -406,7 +406,7 @@ namespace iiMenu.Loader
                     } as T;
                 }
             }
-            catch { }
+            catch (Exception e) { Logger.LogWarning("Could not read server information. " + e); }
             return null;
         }
         static UpdateInfo ReadUpdate(JObject data)

@@ -8,7 +8,7 @@
 
 using System.IO;
 using System.Linq;
-using System.Reflection;
+using System;
 using UnityEngine;
 
 namespace iiMenu.Utilities
@@ -64,8 +64,15 @@ namespace iiMenu.Utilities
             return path;
         }
 
-        public static string GetGamePath() =>
-            Assembly.GetExecutingAssembly().Location.Replace("\\", "/").Split("/BepInEx")[0];
+        public static string GetGamePath()
+        {
+            string path = BepInEx.Paths.GameRootPath;
+            if (string.IsNullOrEmpty(path) && !string.IsNullOrEmpty(Application.dataPath))
+                path = Directory.GetParent(Application.dataPath)?.FullName;
+            if (string.IsNullOrEmpty(path))
+                throw new InvalidOperationException("Could not find the game folder.");
+            return Path.GetFullPath(path);
+        }
 
         public static string SanitizeFileName(string input)
         {

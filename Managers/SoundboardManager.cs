@@ -89,6 +89,12 @@ namespace iiMenu.Managers
             NotificationManager.SendNotification("Soundboard: " + message, 5000);
         }
 
+        internal static void Warn(string message, Exception ex)
+        {
+            LogManager.LogError("Soundboard " + message + ". " + ex);
+            Warn(message + ".");
+        }
+
         public static void EnsureMicHighQuality()
         {
             var vm = VoiceManager.Instance;
@@ -102,7 +108,7 @@ namespace iiMenu.Managers
             EnsureMicHighQuality();
             if (previewManager == null) return;
             try { ConfigurePreviewSource(previewManager.GetComponent<AudioSource>()); }
-            catch (Exception ex) { Warn("Preview settings failed: " + ex.Message); }
+            catch (Exception ex) { Warn("Could not update preview settings", ex); }
         }
 
         public static bool PlayLocalPreview(AudioClip clip)
@@ -131,7 +137,7 @@ namespace iiMenu.Managers
                 if (src.isPlaying) return true;
                 Warn("Preview did not start. Check audio output and clip format.");
             }
-            catch (Exception ex) { Warn("Local preview failed: " + ex.Message); }
+            catch (Exception ex) { Warn("Could not play the local preview", ex); }
             return false;
         }
 
@@ -142,7 +148,7 @@ namespace iiMenu.Managers
                 if (previewManager != null)
                     previewManager.GetComponent<AudioSource>()?.Stop();
             }
-            catch { }
+            catch (Exception ex) { Warn("Could not stop the local preview", ex); }
         }
 
         private static Guid pendingVoice;
@@ -187,7 +193,7 @@ namespace iiMenu.Managers
                 }
                 return id;
             }
-            catch (Exception ex) { Warn("Voice playback failed: " + ex.Message); return Guid.Empty; }
+            catch (Exception ex) { Warn("Could not play the sound through the microphone", ex); return Guid.Empty; }
         }
 
         public static AudioClip PlayHighQuality(AudioClip clip, bool disableMic = false)
@@ -238,7 +244,7 @@ namespace iiMenu.Managers
             using (UnityWebRequest req = UnityWebRequest.Get(url))
             {
                 req.timeout = 15;
-                try { req.SetRequestHeader("User-Agent", AssetUtilities.BrowserUserAgent); } catch { }
+                try { req.SetRequestHeader("User-Agent", AssetUtilities.BrowserUserAgent); } catch (Exception ex) { LogManager.LogWarning("Could not set the sound request header. " + ex); }
 
                 yield return req.SendWebRequest();
 
@@ -294,7 +300,7 @@ namespace iiMenu.Managers
                         break;
                 }
             }
-            catch { }
+            catch (Exception ex) { LogManager.LogError("Could not read the sound search results. " + ex); }
 
             return list;
         }

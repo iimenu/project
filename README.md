@@ -8,3 +8,5 @@ Wish to contribute to the menu, or maybe even fix an issue yourself? Make a [pul
 Licensing and legal information is available in `NOTICE` and `LICENSE`.
 This work is a derivative work based on ii's Stupid Menu, the original work of Goldentrophy Software (admin@goldentrophy.software).
 This work is licensed under the GNU General Public License v3.0.
+
+To turn off ii Reborn telemetry, create an empty file named `iiReborn_DisableTelemetry.txt` in the `iiReborn` folder and restart the game. Remove it and restart to turn telemetry back on. The old `iiMenu_DisableTelemetry.txt` file no longer changes this setting, including for users who previously turned telemetry off.

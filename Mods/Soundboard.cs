@@ -64,7 +64,7 @@ namespace iiMenu.Mods
         public static void ChangeSoundboardOutput()
         {
             RigAudio = !RigAudio;
-            try { Buttons.GetIndex("Soundboard Output").overlapText = $"Soundboard Output <color=grey>[</color><color=green>{(RigAudio ? "Rig" : "Speakers")}</color><color=grey>]</color>"; } catch { }
+            try { Buttons.GetIndex("Soundboard Output").overlapText = $"Soundboard Output <color=grey>[</color><color=green>{(RigAudio ? "Rig" : "Speakers")}</color><color=grey>]</color>"; } catch (Exception ex) { LogManager.LogError("Could not update the soundboard output label. " + ex); }
         }
 
         public static void ChangeLocalVolume(bool positive = true)
@@ -72,7 +72,7 @@ namespace iiMenu.Mods
             float v = LocalVolume + (positive ? 0.1f : -0.1f);
             v = Mathf.Clamp(v, 0f, 2f);
             LocalVolume = v;
-            try { Buttons.GetIndex("Soundboard Local Volume").overlapText = $"Soundboard Local Volume <color=grey>[</color><color=green>{Mathf.RoundToInt(v * 100)}%</color><color=grey>]</color>"; } catch { }
+            try { Buttons.GetIndex("Soundboard Local Volume").overlapText = $"Soundboard Local Volume <color=grey>[</color><color=green>{Mathf.RoundToInt(v * 100)}%</color><color=grey>]</color>"; } catch (Exception ex) { LogManager.LogError("Could not update the local volume label. " + ex); }
         }
 
         public static void ChangeMicVolume(bool positive = true)
@@ -80,7 +80,7 @@ namespace iiMenu.Mods
             float v = MicVolume + (positive ? 0.1f : -0.1f);
             v = Mathf.Clamp(v, 0f, 2f);
             MicVolume = v;
-            try { Buttons.GetIndex("Soundboard Mic Volume").overlapText = $"Soundboard Mic Volume <color=grey>[</color><color=green>{Mathf.RoundToInt(v * 100)}%</color><color=grey>]</color>"; } catch { }
+            try { Buttons.GetIndex("Soundboard Mic Volume").overlapText = $"Soundboard Mic Volume <color=grey>[</color><color=green>{Mathf.RoundToInt(v * 100)}%</color><color=grey>]</color>"; } catch (Exception ex) { LogManager.LogError("Could not update the microphone volume label. " + ex); }
         }
 
         internal static string soundboardSettingsReturnCategory = "Settings";
@@ -228,7 +228,7 @@ namespace iiMenu.Mods
 
                 CoroutineManager.instance.StartCoroutine(FetchMyInstantsCo(SoundboardManager.MyInstantsRecentUrl, "Recently Uploaded"));
             }
-            catch { }
+            catch (Exception ex) { SoundboardManager.Warn("Could not load recent sounds", ex); }
         }
 
         private static List<ButtonInfo> MyInstantsHeaderButtons() =>
@@ -270,7 +270,7 @@ namespace iiMenu.Mods
                 ShowMyInstantsLoading($"Searching for {q}...");
 
                 string url = SoundboardManager.MyInstantsSearchUrl + UnityWebRequest.EscapeURL(q);
-                try { CoroutineManager.instance.StartCoroutine(FetchMyInstantsCo(url, $"Results for {q}")); } catch { }
+                try { CoroutineManager.instance.StartCoroutine(FetchMyInstantsCo(url, $"Results for {q}")); } catch (Exception ex) { SoundboardManager.Warn("Could not search for sounds", ex); }
             }, () => { if (returnToSoundboard) LoadSoundboard(); else LoadMyInstantsRecent(); }, "Search", "Cancel");
         }
 
@@ -280,7 +280,7 @@ namespace iiMenu.Mods
             {
                 ShowMyInstantsLoading($"Searching for {lastMyInstantsQuery}...");
                 string url = SoundboardManager.MyInstantsSearchUrl + UnityWebRequest.EscapeURL(lastMyInstantsQuery);
-                try { CoroutineManager.instance.StartCoroutine(FetchMyInstantsCo(url, $"Results for {lastMyInstantsQuery}")); } catch { }
+                try { CoroutineManager.instance.StartCoroutine(FetchMyInstantsCo(url, $"Results for {lastMyInstantsQuery}")); } catch (Exception ex) { SoundboardManager.Warn("Could not search for sounds", ex); }
                 return;
             }
 
@@ -353,7 +353,7 @@ namespace iiMenu.Mods
                     overlapText = display,
                     method = () =>
                     {
-                        try { CoroutineManager.instance.StartCoroutine(SoundboardManager.DownloadAndPlayMyInstants(capturedMp3, capturedTitle)); } catch { }
+                        try { CoroutineManager.instance.StartCoroutine(SoundboardManager.DownloadAndPlayMyInstants(capturedMp3, capturedTitle)); } catch (Exception ex) { SoundboardManager.Warn("Could not download the sound", ex); }
                     },
                     isTogglable = false,
                     toolTip = $"Download and play \"{capturedTitle}\". Also saved to Sounds/MyInstants so it shows up as a normal soundboard sound."
@@ -989,8 +989,8 @@ namespace iiMenu.Menu
                 Directory.CreateDirectory(Data);
                 File.WriteAllLines(Path.Combine(Data,name),paths);
             }
-            catch (IOException) { NotificationManager.SendNotification("Could not save sound list."); }
-            catch (UnauthorizedAccessException) { NotificationManager.SendNotification("Sound list is read-only."); }
+            catch (IOException ex) { SoundboardManager.Warn("Could not save the sound list", ex); }
+            catch (UnauthorizedAccessException ex) { SoundboardManager.Warn("Could not save the sound list", ex); }
         }
 
         static void Scan()
@@ -1017,8 +1017,8 @@ namespace iiMenu.Menu
                             pending.Push(child);
                         }
                     }
-                    catch (UnauthorizedAccessException) { continue; }
-                    catch (IOException) { continue; }
+                    catch (UnauthorizedAccessException ex) { LogManager.LogError("Could not read sounds in " + dir + ". " + ex); }
+                    catch (IOException ex) { LogManager.LogError("Could not read sounds in " + dir + ". " + ex); }
                 }
                 files.Sort((a,b) => StringComparer.OrdinalIgnoreCase.Compare(Path.GetFileName(a),Path.GetFileName(b)));
                 folders.Sort(StringComparer.OrdinalIgnoreCase);
@@ -1029,7 +1029,7 @@ namespace iiMenu.Menu
                     Load("recent.txt",recent);
                 }
             }
-            catch (Exception ex) { NotificationManager.SendNotification("Soundboard: " + ex.Message); }
+            catch (Exception ex) { SoundboardManager.Warn("Could not scan the sounds folder", ex); }
 
             void Load(string name, List<string> dest)
             {
@@ -1315,9 +1315,10 @@ namespace iiMenu.Menu
                     File.WriteAllBytes(temp,data);
                     File.Move(temp,absolute);
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    try { File.Delete(temp); } catch (Exception) { }
+                    LogManager.LogError("Could not save the sound. " + ex);
+                    try { File.Delete(temp); } catch (Exception cleanup) { LogManager.LogError("Could not remove the temporary sound file. " + cleanup); }
                     if (!File.Exists(absolute))
                     {
                         NotificationManager.SendNotification("Could not save " + Name(path));
@@ -1344,7 +1345,8 @@ namespace iiMenu.Menu
 
         static IEnumerator Load(string path,bool preview,int request)
         {
-            string absolute = Path.Combine(Root,path);
+            string absolute = Path.GetFullPath(Path.Combine(Root,path));
+            LogManager.Log("Loading sound " + absolute);
             if (!File.Exists(absolute))
             {
                 dirty = true;
@@ -1355,16 +1357,28 @@ namespace iiMenu.Menu
             if (!AssetUtilities.audioFilePool.TryGetValue(key,out var clip) || !clip)
             {
                 string ext = FileUtilities.GetFileExtension(path);
-                using var web = UnityWebRequestMultimedia.GetAudioClip(new Uri(absolute).AbsoluteUri,
-                    ext == "aif" ? AudioType.AIFF : FileUtilities.GetAudioType(ext));
+                UnityWebRequest audioRequest;
+                try
+                {
+                    audioRequest = UnityWebRequestMultimedia.GetAudioClip(new Uri(absolute).AbsoluteUri,
+                        ext == "aif" ? AudioType.AIFF : FileUtilities.GetAudioType(ext));
+                }
+                catch (Exception ex)
+                {
+                    SoundboardManager.Warn("Could not open the sound file", ex);
+                    yield break;
+                }
+                using var web = audioRequest;
                 web.timeout=15;
                 yield return web.SendWebRequest();
                 if (request != version) yield break;
                 if (web.result == UnityWebRequest.Result.Success)
                 {
                     try { clip = DownloadHandlerAudioClip.GetContent(web); }
-                    catch (Exception) { clip = null; }
+                    catch (Exception ex) { SoundboardManager.Warn("Could not decode the sound", ex); clip = null; }
                 }
+                else
+                    LogManager.LogError("Could not load sound " + absolute + ". " + web.error);
                 if (!clip || clip.samples == 0)
                 {
                     NotificationManager.SendNotification("Could not decode " + Path.GetFileName(path));
@@ -1388,7 +1402,7 @@ namespace iiMenu.Menu
                 try { if (!Soundboard.TryPlayAudio(clip)) yield break; }
                 catch (Exception ex)
                 {
-                    NotificationManager.SendNotification("Sound playback failed: " + ex.Message);
+                    SoundboardManager.Warn("Could not play the sound", ex);
                     yield break;
                 }
                 if (first)
