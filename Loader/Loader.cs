@@ -37,6 +37,10 @@ namespace iiMenu.Loader
         ManagedEcdsa verifier;
         bool loaded;
         string errorMessage;
+        bool downloading;
+        float downloadProgress;
+        ulong downloadBytes;
+        bool downloadSizeKnown;
         readonly List<Conflict> conflicts = new List<Conflict>();
         Vector2 conflictScroll;
         bool ignoreConflicts;
@@ -62,12 +66,37 @@ namespace iiMenu.Loader
                 DrawConflicts();
                 return;
             }
+            if (downloading)
+            {
+                DrawDownload();
+                return;
+            }
             if (string.IsNullOrEmpty(errorMessage)) return;
             Color previous = GUI.color;
             GUI.color = new Color(1f, 0.35f, 0.35f, 1f);
             GUIStyle style = new GUIStyle(GUI.skin.box) { wordWrap = true, fontSize = 16, alignment = TextAnchor.MiddleLeft };
             GUI.Box(new Rect(20, 20, Mathf.Max(200, Mathf.Min(700, Screen.width - 40)), 110), "ii Reborn couldn't start.\n" + errorMessage, style);
             GUI.color = previous;
+        }
+
+        void DrawDownload()
+        {
+            float width = Mathf.Max(200, Mathf.Min(480, Screen.width - 40));
+            GUI.Box(new Rect(20, 20, width, 80), "");
+            GUI.Label(new Rect(32, 30, width - 24, 24), "Downloading ii Reborn");
+            string downloaded = (downloadBytes / 1048576f).ToString("F1", CultureInfo.InvariantCulture) + " MB";
+            if (downloadSizeKnown)
+            {
+                Rect bar = new Rect(32, 60, width - 24, 20);
+                GUI.Box(bar, "");
+                Color previous = GUI.color;
+                GUI.color = new Color(0.35f, 0.75f, 1f, 1f);
+                GUI.DrawTexture(new Rect(bar.x + 2, bar.y + 2, (bar.width - 4) * Mathf.Clamp01(downloadProgress), bar.height - 4), Texture2D.whiteTexture);
+                GUI.color = previous;
+                GUI.Label(new Rect(32, 60, width - 24, 20), Mathf.RoundToInt(Mathf.Clamp01(downloadProgress) * 100f) + "%  " + downloaded);
+            }
+            else
+                GUI.Label(new Rect(32, 60, width - 24, 20), downloadBytes == 0 ? "Connecting..." : downloaded + " downloaded");
         }
 
         void DrawConflicts()
@@ -225,7 +254,7 @@ namespace iiMenu.Loader
                 if (!cacheReady)
                 {
                     dll = null;
-                    yield return Get(update.downloadUrl, bytes => dll = bytes);
+                    yield return Get(update.downloadUrl, bytes => dll = bytes, true);
                     if (!MatchesHash(dll, update.sha256))
                     {
                         if (dll != null)
@@ -356,21 +385,50 @@ namespace iiMenu.Loader
             }
         }
 
-        IEnumerator Get(string url, Action<byte[]> done)
+        IEnumerator Get(string url, Action<byte[]> done, bool showProgress = false)
         {
             Logger.LogInfo("Requesting " + url);
             using (UnityWebRequest req = UnityWebRequest.Get(url))
             {
-                req.timeout = 10;
-                yield return req.SendWebRequest();
-                if (req.result == UnityWebRequest.Result.Success && req.responseCode == 200)
+                req.timeout = showProgress ? 0 : 10;
+                if (showProgress)
                 {
-                    byte[] data = req.downloadHandler.data;
-                    Logger.LogInfo("Response from " + url + ": HTTP " + req.responseCode + ", bytes: " + (data == null ? 0 : data.Length));
-                    if (data != null && data.Length <= MaxDllBytes) done(data);
-                    else Logger.LogWarning("Download was empty or too large: " + url);
+                    downloadProgress = 0f;
+                    downloadBytes = 0;
+                    downloadSizeKnown = false;
+                    downloading = true;
                 }
-                else Logger.LogWarning("Couldn't connect to " + url + " (result: " + req.result + ", HTTP " + req.responseCode + ", error: " + req.error + ")");
+                try
+                {
+                    UnityWebRequestAsyncOperation operation = req.SendWebRequest();
+                    if (!showProgress)
+                        yield return operation;
+                    else
+                    {
+                        while (!operation.isDone)
+                        {
+                            downloadBytes = req.downloadedBytes;
+                            string length = req.GetResponseHeader("Content-Length");
+                            downloadSizeKnown = ulong.TryParse(length, out ulong size) && size > 0 && downloadBytes <= size;
+                            if (downloadSizeKnown)
+                                downloadProgress = req.downloadProgress;
+                            yield return null;
+                        }
+                    }
+                    if (req.result == UnityWebRequest.Result.Success && req.responseCode == 200)
+                    {
+                        byte[] data = req.downloadHandler.data;
+                        Logger.LogInfo("Response from " + url + ": HTTP " + req.responseCode + ", bytes: " + (data == null ? 0 : data.Length));
+                        if (data != null && data.Length <= MaxDllBytes) done(data);
+                        else Logger.LogWarning("Download was empty or too large: " + url);
+                    }
+                    else Logger.LogWarning("Couldn't download from " + url + ". Result " + req.result + ", HTTP " + req.responseCode + ", bytes " + req.downloadedBytes + ", error " + req.error);
+                }
+                finally
+                {
+                    if (showProgress)
+                        downloading = false;
+                }
             }
         }
 
